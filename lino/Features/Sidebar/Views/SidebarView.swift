@@ -1,0 +1,348 @@
+import AppKit
+#if DEBUG && canImport(Inject)
+import Inject
+#endif
+import SwiftData
+import SwiftUI
+
+struct SidebarView: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.window) var window: NSWindow?
+    @EnvironmentObject var tabManager: TabManager
+    @EnvironmentObject var historyManager: HistoryManager
+    @EnvironmentObject var downloadManager: DownloadManager
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var privacyMode: PrivacyMode
+    @EnvironmentObject var media: MediaController
+    @EnvironmentObject var sidebarManager: SidebarManager
+    @EnvironmentObject var toolbarManager: ToolbarManager
+
+    @Query var containers: [TabContainer]
+
+    private let columns = Array(repeating: GridItem(spacing: 10), count: 3)
+
+    #if DEBUG && canImport(Inject)
+    @ObserveInjection var inject
+    #endif
+
+    @State private var isHoveringSidebarToggle = false
+
+    /// Downloads transition state
+    @State private var dragOffset: CGFloat = 0
+
+    private var isShowingDownloads: Bool {
+        downloadManager.isShowingDownloadsHistory
+    }
+
+    private var shouldShowMediaWidget: Bool {
+        let activeId = tabManager.activeTab?.id
+        let others = media.visibleSessions.filter { session in
+            guard let activeId else { return true }
+            return session.tabID != activeId
+        }
+        return media.isVisible && !others.isEmpty
+    }
+
+    private var selectedContainerIndex: Binding<Int> {
+        Binding(
+            get: {
+                guard let activeContainer = tabManager.activeContainer else {
+                    return 0
+                }
+                return containers.firstIndex { $0.id == activeContainer.id } ?? 0
+            },
+            set: { newIndex in
+                guard newIndex >= 0, newIndex < containers.count else { return }
+                tabManager.activateContainer(containers[newIndex])
+            }
+        )
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let progress = transitionProgress(for: width)
+
+            ZStack(alignment: .leading) {
+                // Spaces content - pushes back and blurs out when downloads is shown
+                spacesContent
+                    .frame(width: width)
+                    .offset(x: width * 0.12 * progress)
+                    .scaleEffect(CGFloat(1.0) - 0.06 * progress, anchor: .center)
+                    .opacity(CGFloat(1.0) - 0.5 * progress)
+                    .allowsHitTesting(progress < 0.5)
+
+                // Downloads history - slides in from leading edge
+                DownloadsHistoryView()
+                    .frame(width: width)
+                    .offset(x: -width + width * progress)
+                    .shadow(color: .black.opacity(0.08 * Double(progress)), radius: 8, x: 4, y: 0)
+                    .allowsHitTesting(progress >= 0.5)
+            }
+            .clipped()
+            // Swipe-to-dismiss gesture on the whole sidebar when downloads is showing
+            .simultaneousGesture(downloadsNavigationGesture(width: width))
+        }
+        .enableInjectionIfDebug()
+    }
+
+    /// Computes transition progress (0 = spaces visible, 1 = downloads visible)
+    /// incorporating both the boolean state and any interactive drag offset.
+    private func transitionProgress(for width: CGFloat) -> CGFloat {
+        let base: CGFloat = isShowingDownloads ? 1.0 : 0.0
+        // dragOffset > 0 means dragging right (toward spaces), < 0 means dragging left (toward downloads)
+        let dragContribution = -dragOffset / max(width, 1)
+        return min(1, max(0, base + dragContribution))
+    }
+
+    // MARK: - Gesture
+
+    /// Handles swipe-to-dismiss (right swipe when in downloads) and
+    /// swipe-to-enter (left swipe from first container).
+    private func downloadsNavigationGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 30)
+            .onChanged { value in
+                if isShowingDownloads {
+                    // Swipe right to dismiss downloads
+                    if value.translation.width > 0 {
+                        dragOffset = value.translation.width
+                    }
+                } else if selectedContainerIndex.wrappedValue == 0 {
+                    // Swipe left from first container to show downloads
+                    if value.translation.width < 0 {
+                        dragOffset = value.translation.width
+                    }
+                }
+            }
+            .onEnded { value in
+                let threshold = width * 0.25
+                if isShowingDownloads {
+                    if value.translation.width > threshold
+                        || value.predictedEndTranslation.width > threshold * 2
+                    {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                            downloadManager.isShowingDownloadsHistory = false
+                            dragOffset = 0
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+                            dragOffset = 0
+                        }
+                    }
+                } else if selectedContainerIndex.wrappedValue == 0 {
+                    if -value.translation.width > threshold
+                        || -value.predictedEndTranslation.width > threshold * 2
+                    {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                            downloadManager.isShowingDownloadsHistory = true
+                            dragOffset = 0
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+                            dragOffset = 0
+                        }
+                    }
+                } else {
+                    dragOffset = 0
+                }
+            }
+    }
+
+    // MARK: - Spaces Content
+
+    private var showsSidebarHeader: Bool {
+        if sidebarManager.sidebarPosition == .secondary, !toolbarManager.isToolbarHidden {
+            return false
+        }
+        if appState.isFullscreen, !toolbarManager.isToolbarHidden {
+            return false
+        }
+        return true
+    }
+
+    private var spacesContent: some View {
+        // Header + bottom chrome live INSIDE the page hosting view with the tab list.
+        // External SwiftUI siblings/overlays lose hit-testing to NSPageView's AppKit view;
+        // tabs work because they're in that same host — settings / Space switcher must too.
+        NSPageView(
+            selection: selectedContainerIndex,
+            pageObjects: containers,
+            idKeyPath: \.id.uuidString
+        ) { container in
+            VStack(spacing: 0) {
+                sidebarTopChrome
+
+                ContainerView(
+                    container: container,
+                    selectedContainer: container.name,
+                    containers: containers
+                )
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                sidebarBottomChrome
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environmentObject(tabManager)
+            .environmentObject(historyManager)
+            .environmentObject(downloadManager)
+            .environmentObject(appState)
+            .environmentObject(privacyMode)
+            .environmentObject(toolbarManager)
+            .environmentObject(media)
+            .environmentObject(sidebarManager)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    toggleMaximizeWindow()
+                }
+        )
+    }
+
+    @ViewBuilder
+    private var sidebarTopChrome: some View {
+        Group {
+            if showsSidebarHeader {
+                SidebarHeader()
+            } else {
+                Spacer().frame(height: 8)
+            }
+        }
+        .padding(.top, showsSidebarHeader ? 4 : 0)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var sidebarBottomChrome: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if shouldShowMediaWidget {
+                dockedMediaSlot
+            }
+
+            if !privacyMode.isPrivate {
+                HStack(spacing: 4) {
+                    DownloadsWidget()
+                    ContainerSwitcher(onContainerSelected: onContainerSelected)
+                    NewContainerButton()
+                }
+                .padding(.horizontal, 10)
+            }
+        }
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Docked PiP lives in the sidebar itself (not the window overlay), so Space
+    /// switches cannot desync a mirrored overlay to the top of the sidebar.
+    @ViewBuilder
+    private var dockedMediaSlot: some View {
+        let windowSize = window?.contentView?.bounds.size ?? .zero
+        Group {
+            if media.isFloating {
+                Color.clear
+                    .frame(height: 0)
+            } else {
+                GlobalMediaPlayer(containerSize: windowSize)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .background(
+            DockedMediaWindowFrameReporter { frame in
+                updateDockedFrame(frame)
+            }
+        )
+        .padding(.horizontal, 10)
+    }
+
+    private func updateDockedFrame(_ frame: CGRect) {
+        // During NSPageView container transitions the tab strip can briefly collapse
+        // and report the media slot near the sidebar header — ignore those glitches.
+        if let windowHeight = window?.contentView?.bounds.height, windowHeight > 100 {
+            let isTransientTopJump = frame.minY < windowHeight * 0.40 && frame.height < windowHeight * 0.45
+            if isTransientTopJump, media.dockedFrameInWindow.width > 10 {
+                return
+            }
+        }
+
+        if media.isFloating {
+            let expectedHeight = max(1, media.measuredDockedHeight)
+            media.dockedFrameInWindow = CGRect(
+                x: frame.minX,
+                y: frame.maxY - expectedHeight,
+                width: frame.width,
+                height: expectedHeight
+            )
+        } else {
+            media.dockedFrameInWindow = frame
+        }
+    }
+
+    private func onContainerSelected(container: TabContainer) {
+        // Avoid animating the Space page turn together with sidebar geometry —
+        // the strip animation was collapsing the PiP dock slot to the top.
+        tabManager.activateContainer(container)
+    }
+
+    private func toggleMaximizeWindow() {
+        window?.toggleMaximized()
+    }
+}
+
+/// Reports this view's frame in top-left `window.contentView` coordinates even when
+/// `SidebarView` is hosted inside its own AppKit `NSHostingController`.
+private struct DockedMediaWindowFrameReporter: NSViewRepresentable {
+    let onFrameChange: (CGRect) -> Void
+
+    func makeNSView(context: Context) -> FrameReportingNSView {
+        let view = FrameReportingNSView()
+        view.onFrameChange = onFrameChange
+        return view
+    }
+
+    func updateNSView(_ nsView: FrameReportingNSView, context: Context) {
+        nsView.onFrameChange = onFrameChange
+        nsView.reportIfNeeded()
+    }
+
+    final class FrameReportingNSView: NSView {
+        var onFrameChange: ((CGRect) -> Void)?
+        private var lastReportedFrame: CGRect = .zero
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            reportIfNeeded()
+        }
+
+        override func layout() {
+            super.layout()
+            reportIfNeeded()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            reportIfNeeded()
+        }
+
+        func reportIfNeeded() {
+            guard let contentView = window?.contentView else { return }
+            let rectInTarget = convert(bounds, to: contentView)
+            // NSHostingView contentViews are often flipped; only invert for bottom-left spaces.
+            let topLeftY = contentView.isFlipped
+                ? rectInTarget.minY
+                : contentView.bounds.height - rectInTarget.maxY
+            let topLeftFrame = CGRect(
+                x: rectInTarget.minX,
+                y: topLeftY,
+                width: rectInTarget.width,
+                height: rectInTarget.height
+            )
+            guard topLeftFrame.width > 0, topLeftFrame != lastReportedFrame else { return }
+            lastReportedFrame = topLeftFrame
+            DispatchQueue.main.async { [weak self] in
+                self?.onFrameChange?(topLeftFrame)
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+Can't open Lino?
+
+This build is signed locally and is not notarized by Apple.
+macOS may block the first launch. That does not mean the app is damaged.
+
+Drag Lino into the Applications folder first, then use any method below.
+
+Method 1: Allow it in System Settings
+
+1. Open System Settings → Privacy & Security.
+2. Scroll down to the security message.
+3. If Lino is listed as blocked, click Open Anyway.
+4. Confirm with your login password or Touch ID.
+5. Open Lino again. If macOS asks once more, choose Open.
+
+Method 2: Use the helper in this folder
+
+Double-click “打开 Lino · Open Lino.command”.
+If macOS refuses to open the script, right-click it and choose Open.
+The script clears the download quarantine flag and launches the installed app.
+
+Method 3: Use Terminal
+
+Open Terminal, then paste and run:
+
+xattr -dr com.apple.quarantine "/Applications/Lino.app"
+open "/Applications/Lino.app"
+
+If the app is named Vellum.app, replace Lino.app in those paths with Vellum.app.
+
+If it still will not open
+
+- Make sure the app is in Applications, rather than launched directly from the disk image.
+- A “damaged and can't be opened” alert is usually the same quarantine block. Method 2 or Method 3 clears it.
+- Allow the app to open only if you trust where this installer came from.

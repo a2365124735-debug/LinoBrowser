@@ -1,0 +1,276 @@
+name: Lino
+options:
+  bundleIdPrefix: com.vellumbrowser
+  developmentLanguage: en
+  knownRegions:
+    - Base
+    - en
+    - zh-Hans
+
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
+  Inject:
+    url: https://github.com/krzysztofzablocki/Inject
+    from: 1.5.2
+  SafariConverterLib:
+    url: https://github.com/AdguardTeam/SafariConverterLib
+    from: 4.3.2
+
+targets:
+  lino:
+    type: application
+    platform: "macOS"
+    deploymentTarget: "15.0"
+    sources:
+      - path: lino
+        excludes:
+          - "Assets/Icons/**"
+          - "Resources/bin/**"
+          - "Preview Content/**"
+      - path: lino/Assets/Icons/LinoIcon.icon
+        type: file
+        buildPhase: resources
+      - path: lino/Assets/Icons/LinoIconDev.icon
+        type: file
+        buildPhase: resources
+    resources:
+      - path: lino/Shared/EmojiPicker/emoji-set.json
+      - path: lino/Resources
+        excludes:
+          - "bin/**"
+        optional: true
+    dependencies:
+      - target: lino-agent
+        embed: false
+      - package: Sparkle
+      - package: Inject
+      - package: SafariConverterLib
+        product: ContentBlockerConverter
+      - sdk: WebKit.framework
+      - sdk: Network.framework
+      - sdk: LocalAuthentication.framework
+
+    preBuildScripts:
+      - name: "Copy sing-box Binary"
+        inputFiles:
+          - "$(SRCROOT)/lino/Resources/bin/sing-box"
+        outputFiles:
+          - "$(BUILT_PRODUCTS_DIR)/$(PRODUCT_NAME).app/Contents/Resources/bin/sing-box"
+        script: |
+          SRC_BIN="$SRCROOT/lino/Resources/bin/sing-box"
+          DST_DIR="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Resources/bin"
+          if [ -f "$SRC_BIN" ]; then
+              mkdir -p "$DST_DIR"
+              cp -f "$SRC_BIN" "$DST_DIR/sing-box"
+              chmod +x "$DST_DIR/sing-box"
+          fi
+
+      - name: "Copy lino-agent Helper"
+        inputFiles:
+          - "$(BUILT_PRODUCTS_DIR)/lino-agent"
+        outputFiles:
+          - "$(BUILT_PRODUCTS_DIR)/$(PRODUCT_NAME).app/Contents/Helpers/lino-agent"
+        script: |
+          SRC_HELPER="$BUILT_PRODUCTS_DIR/lino-agent"
+          DST_DIR="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Helpers"
+          if [ -f "$SRC_HELPER" ]; then
+              mkdir -p "$DST_DIR"
+              cp -f "$SRC_HELPER" "$DST_DIR/lino-agent"
+              chmod +x "$DST_DIR/lino-agent"
+              if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+                  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DST_DIR/lino-agent" || true
+              fi
+          fi
+    postBuildScripts:
+      - name: "Trim Sparkle Framework (Release arm64)"
+        script: |
+          set -euo pipefail
+          if [ "$CONFIGURATION" != "Release" ]; then exit 0; fi
+          SPARKLE_FW="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Frameworks/Sparkle.framework"
+          [ -d "$SPARKLE_FW" ] || exit 0
+          # Thin universal Sparkle binaries to arm64-only
+          find "$SPARKLE_FW" -type f -perm +111 | while IFS= read -r bin; do
+              if file "$bin" | grep -q "universal binary"; then
+                  lipo -thin arm64 "$bin" -output "${bin}.arm64" && mv -f "${bin}.arm64" "$bin"
+              fi
+          done
+          # Prune non-en/zh Sparkle locales
+          find "$SPARKLE_FW" -type d -name "*.lproj" | while IFS= read -r lproj; do
+              base="$(basename "$lproj")"
+              case "$base" in
+                  en.lproj|Base.lproj|zh_CN.lproj|zh-Hans.lproj|zh_TW.lproj|zh-Hant.lproj)
+                      ;;
+                  *)
+                      rm -rf "$lproj"
+                      ;;
+              esac
+          done
+          if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+              for nested in \
+                  "$SPARKLE_FW/Versions/B/XPCServices/Installer.xpc" \
+                  "$SPARKLE_FW/Versions/B/XPCServices/Downloader.xpc" \
+                  "$SPARKLE_FW/Versions/B/Updater.app" \
+                  "$SPARKLE_FW/Versions/B/Autoupdate" \
+                  "$SPARKLE_FW"; do
+                  if [ -e "$nested" ]; then
+                      codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$nested" || true
+                  fi
+              done
+          fi
+    info:
+      path: lino/Info/Info.plist
+      properties:
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+        NSBluetoothAlwaysUsageDescription: "Allows websites and passkey authentication to use Bluetooth to connect with nearby security keys or devices."
+        NSCameraUsageDescription: "Allows websites to use the camera, for example during video calls."
+        NSLocationWhenInUseUsageDescription: "Allows websites to access your location when you grant permission."
+        NSMicrophoneUsageDescription: "Allows websites to use the microphone, for example during calls or dictation."
+        SUFeedURL: "https://the-vellum.github.io/browser/appcast.xml"
+        SUPublicEDKey: "Ozj+rezzbJAD76RfajtfQ7rFojJbpFSCl/0DcFSBCTI="
+        SUEnableAutomaticChecks: YES
+        SUEnableInstallerLauncherService: YES
+        CFBundleURLTypes:
+          - CFBundleURLName: Lino Browser
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            CFBundleURLSchemes:
+              - http
+              - https
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Web URL
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - public.url
+          - CFBundleTypeName: HTML document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Default
+            LSItemContentTypes:
+              - public.html
+          - CFBundleTypeName: XHTML document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Default
+            LSItemContentTypes:
+              - public.xhtml
+        NSUserActivityTypes:
+          - NSUserActivityTypeBrowsingWeb
+        LSMinimumSystemVersion: "15.0"
+        LSApplicationCategoryType: public.app-category.web-browser
+
+    settings:
+      base:
+        SWIFT_VERSION: 5.9
+        ARCHS: arm64
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: 0.2.14
+        CURRENT_PROJECT_VERSION: 105
+        PRODUCT_NAME: Lino
+        PRODUCT_BUNDLE_IDENTIFIER: com.vellumbrowser.app
+        GENERATE_INFOPLIST_FILE: YES
+        VALIDATE_PRODUCT: NO
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_ASSET_PATHS: "\"lino/Preview Content\""
+        SUFeedURL: "https://the-vellum.github.io/browser/appcast.xml"
+        SUPublicEDKey: "Ozj+rezzbJAD76RfajtfQ7rFojJbpFSCl/0DcFSBCTI="
+        SUEnableAutomaticChecks: YES
+        SUEnableInstallerLauncherService: YES
+      configs:
+        Debug:
+          ASSETCATALOG_COMPILER_APPICON_NAME: LinoIconDev
+          CODE_SIGN_ENTITLEMENTS: lino/Info/lino-debug.entitlements
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
+          EMIT_FRONTEND_COMMAND_LINES: YES
+          OTHER_LDFLAGS:
+            - "$(inherited)"
+            - "-Xlinker"
+            - "-interposable"
+          ENABLE_HARDENED_RUNTIME: NO
+          DEVELOPMENT_TEAM: ""
+          PROVISIONING_PROFILE_SPECIFIER: ""
+        Release:
+          ARCHS: arm64
+          ASSETCATALOG_COMPILER_APPICON_NAME: LinoIcon
+          ASSETCATALOG_COMPILER_OPTIMIZATION: space
+          CODE_SIGN_ENTITLEMENTS: lino/Info/lino.entitlements
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          DEVELOPMENT_TEAM: 3Y566D2A4G
+          PROVISIONING_PROFILE_SPECIFIER: vellum-profile-working
+          ENABLE_HARDENED_RUNTIME: YES
+          SWIFT_OPTIMIZATION_LEVEL: -O
+          SWIFT_COMPILATION_MODE: wholemodule
+          LLVM_LTO: YES_THIN
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          COPY_PHASE_STRIP: YES
+          STRIP_STYLE: non-global
+
+  lino-agent:
+    type: tool
+    platform: "macOS"
+    deploymentTarget: "15.0"
+    sources:
+      - path: lino-agent
+    settings:
+      base:
+        SWIFT_VERSION: 5.9
+        ARCHS: arm64
+        PRODUCT_NAME: lino-agent
+        PRODUCT_BUNDLE_IDENTIFIER: com.vellumbrowser.agent-cli
+      configs:
+        Debug:
+          CODE_SIGNING_ALLOWED: NO
+          ENABLE_HARDENED_RUNTIME: NO
+        Release:
+          ARCHS: arm64
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          DEVELOPMENT_TEAM: 3Y566D2A4G
+          ENABLE_HARDENED_RUNTIME: YES
+          SWIFT_OPTIMIZATION_LEVEL: -O
+          SWIFT_COMPILATION_MODE: wholemodule
+          LLVM_LTO: YES_THIN
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          COPY_PHASE_STRIP: YES
+          STRIP_STYLE: non-global
+
+  linoTests:
+    type: bundle.unit-test
+    platform: "macOS"
+    deploymentTarget: "15.0"
+    sources:
+      - path: linoTests
+    dependencies:
+      - target: lino
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Lino.app/Contents/MacOS/Lino"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  lino:
+    shared: true
+    build:
+      targets:
+        lino: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - linoTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
