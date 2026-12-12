@@ -63,4 +63,4 @@ open Lino.xcodeproj
 
 ## 许可证
 
-Lino Browser 使用 [GPL-3.0](LICENSE) 许可证。项目使用的第三方库遵循各自的开源许可证。参见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Lino Browser 使用 [GPL-3.0](LICENSE) 许可证。本项目是 [Ora Browser](https://github.com/the-ora/browser)（GPL-3.0）的修改版分支。项目使用的第三方库遵循各自的开源许可证。参见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
