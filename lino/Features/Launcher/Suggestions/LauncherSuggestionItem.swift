@@ -76,7 +76,7 @@ struct LauncherSuggestionItem: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(theme.foreground.opacity(0.07))
-            .clipShape(ConditionallyConcentricRectangle(cornerRadius: 8, style: .continuous))
+            .clipConditionallyConcentric(cornerRadius: 8, style: .continuous)
         } else if suggestion.type == .openedTab {
             HStack(alignment: .center, spacing: 8) {
                 Text("Switch to tab ")
@@ -90,7 +90,7 @@ struct LauncherSuggestionItem: View {
                     .frame(width: 12, height: 12)
                     .padding(6)
                     .background(
-                        ConditionallyConcentricRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(
                                 isFocusedOrHovered
                                     ? theme.foreground : theme.foreground.opacity(0.07)
@@ -100,7 +100,7 @@ struct LauncherSuggestionItem: View {
                         isFocusedOrHovered ? theme.background : .secondary
                     )
             }
-            .clipShape(ConditionallyConcentricRectangle(cornerRadius: 8, style: .continuous))
+            .clipConditionallyConcentric(cornerRadius: 8, style: .continuous)
         }
     }
 
@@ -129,8 +129,8 @@ struct LauncherSuggestionItem: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(backgroundColor)
-        .clipShape(ConditionallyConcentricRectangle(cornerRadius: 11, style: .continuous))
-        .contentShape(ConditionallyConcentricRectangle(cornerRadius: 11, style: .continuous))
+        .clipConditionallyConcentric(cornerRadius: 11, style: .continuous)
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .onTapGesture {
             suggestion.action()
             DispatchQueue.main.async {

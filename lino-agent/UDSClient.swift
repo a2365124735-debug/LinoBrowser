@@ -232,7 +232,7 @@ final class UDSClient {
         if candidateApp.pathExtension == "app", FileManager.default.fileExists(atPath: candidateApp.path) {
             process.arguments = ["-g", "-a", candidateApp.path]
         } else {
-            process.arguments = ["-g", "-b", "com.vellumbrowser.app"]
+            process.arguments = ["-g", "-b", "com.linobrowser.app"]
         }
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

@@ -99,3 +99,7 @@ codesign*
 
 Vendor/CEF
 Vendor/Extensions
+
+# Local agent instructions/skills
+AGENTS.md
+.agents/

@@ -136,7 +136,7 @@ final class LinoPasskeyAuthenticator: ObservableObject {
 
     @Published private(set) var passkeys: [StoredPasskeySummary] = []
 
-    private let keychainService = "com.vellumbrowser.app.passkeys"
+    private let keychainService = "com.linobrowser.app.passkeys"
     private let metadataURL: URL
 
     init(metadataURL: URL? = nil) {

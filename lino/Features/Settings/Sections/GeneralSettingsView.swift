@@ -176,12 +176,30 @@ struct GeneralSettingsView: View {
 
                 Spacer(minLength: 12)
 
-                if !defaultBrowserManager.isDefault {
+                if defaultBrowserManager.isDefault {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.green)
+                        Text(L10n.string("Default Browser"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.mutedForeground)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(theme.mutedBackground.opacity(0.6))
+                    )
+                } else {
                     LinoButton(label: "Set as Default", variant: .secondary, size: .sm) {
                         DefaultBrowserManager.requestSetAsDefault()
                     }
                 }
             }
+        }
+        .onAppear {
+            defaultBrowserManager.refreshAsync()
         }
     }
 

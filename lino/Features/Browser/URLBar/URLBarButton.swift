@@ -23,7 +23,7 @@ struct URLBarButton: View {
                 )
                 .frame(width: 30, height: 30)
                 .background(
-                    ConditionallyConcentricRectangle(cornerRadius: cornerRadius)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(
                             isEnabled
                                 ? (isPressed ? foregroundColor.opacity(0.18) : (isHovering ? foregroundColor.opacity(0.1) : Color.clear))

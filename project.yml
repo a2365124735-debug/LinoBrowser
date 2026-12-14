@@ -1,6 +1,6 @@
 name: Lino
 options:
-  bundleIdPrefix: com.vellumbrowser
+  bundleIdPrefix: com.linobrowser
   developmentLanguage: en
   knownRegions:
     - Base
@@ -122,6 +122,8 @@ targets:
     info:
       path: lino/Info/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleLocalizations:
           - en
           - zh-Hans
@@ -129,10 +131,9 @@ targets:
         NSCameraUsageDescription: "Allows websites to use the camera, for example during video calls."
         NSLocationWhenInUseUsageDescription: "Allows websites to access your location when you grant permission."
         NSMicrophoneUsageDescription: "Allows websites to use the microphone, for example during calls or dictation."
-        SUFeedURL: "https://the-vellum.github.io/browser/appcast.xml"
-        SUPublicEDKey: "Ozj+rezzbJAD76RfajtfQ7rFojJbpFSCl/0DcFSBCTI="
+        SUFeedURL: "https://github.com/the-lino/LinoBrowser/releases/latest/download/appcast.xml"
+        SUPublicEDKey: "C+zh8Kr2x/KveX1TXg0FDW8xvsbDXi5XBVWhPUoB8a0="
         SUEnableAutomaticChecks: YES
-        SUEnableInstallerLauncherService: YES
         CFBundleURLTypes:
           - CFBundleURLName: Lino Browser
             CFBundleTypeRole: Editor
@@ -158,6 +159,7 @@ targets:
               - public.xhtml
         NSUserActivityTypes:
           - NSUserActivityTypeBrowsingWeb
+        NSHumanReadableCopyright: "© 2026 Lino Browser"
         LSMinimumSystemVersion: "15.0"
         LSApplicationCategoryType: public.app-category.web-browser
 
@@ -166,18 +168,14 @@ targets:
         SWIFT_VERSION: 5.9
         ARCHS: arm64
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: 0.2.14
-        CURRENT_PROJECT_VERSION: 105
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 106
         PRODUCT_NAME: Lino
-        PRODUCT_BUNDLE_IDENTIFIER: com.vellumbrowser.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.linobrowser.app
         GENERATE_INFOPLIST_FILE: YES
         VALIDATE_PRODUCT: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         DEVELOPMENT_ASSET_PATHS: "\"lino/Preview Content\""
-        SUFeedURL: "https://the-vellum.github.io/browser/appcast.xml"
-        SUPublicEDKey: "Ozj+rezzbJAD76RfajtfQ7rFojJbpFSCl/0DcFSBCTI="
-        SUEnableAutomaticChecks: YES
-        SUEnableInstallerLauncherService: YES
       configs:
         Debug:
           ASSETCATALOG_COMPILER_APPICON_NAME: LinoIconDev
@@ -199,8 +197,8 @@ targets:
           CODE_SIGN_ENTITLEMENTS: lino/Info/lino.entitlements
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Developer ID Application"
-          DEVELOPMENT_TEAM: 3Y566D2A4G
-          PROVISIONING_PROFILE_SPECIFIER: vellum-profile-working
+          DEVELOPMENT_TEAM: ""
+          PROVISIONING_PROFILE_SPECIFIER: ""
           ENABLE_HARDENED_RUNTIME: YES
           SWIFT_OPTIMIZATION_LEVEL: -O
           SWIFT_COMPILATION_MODE: wholemodule
@@ -222,7 +220,7 @@ targets:
         SWIFT_VERSION: 5.9
         ARCHS: arm64
         PRODUCT_NAME: lino-agent
-        PRODUCT_BUNDLE_IDENTIFIER: com.vellumbrowser.agent-cli
+        PRODUCT_BUNDLE_IDENTIFIER: com.linobrowser.agent-cli
       configs:
         Debug:
           CODE_SIGNING_ALLOWED: NO
@@ -231,7 +229,7 @@ targets:
           ARCHS: arm64
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Developer ID Application"
-          DEVELOPMENT_TEAM: 3Y566D2A4G
+          DEVELOPMENT_TEAM: ""
           ENABLE_HARDENED_RUNTIME: YES
           SWIFT_OPTIMIZATION_LEVEL: -O
           SWIFT_COMPILATION_MODE: wholemodule

@@ -130,7 +130,7 @@ private struct ResizeHandle: View {
                     }
                     .onEnded { _ in
                         if let width = dragWidth {
-                            sidebarManager.sidebarWidth = Double(width)
+                            sidebarManager.setSidebarWidth(Double(width), persistImmediately: true)
                         }
                         dragStartWidth = nil
                         dragWidth = nil

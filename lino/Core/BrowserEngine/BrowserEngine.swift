@@ -101,6 +101,9 @@ final class BrowserEngine {
         guard !hasPrewarmed else { return }
         hasPrewarmed = true
         AgentRuntimeScriptStore.precompile()
+        DispatchQueue.global(qos: .utility).async {
+            DuckDuckGoAutofillScriptBuilder.prewarm()
+        }
         if let spaceID {
             _ = makeProfile(identifier: spaceID, isPrivate: false)
             AdBlockEngine.shared.prewarm(for: SettingsStore.shared.privacySettings(for: spaceID))

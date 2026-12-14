@@ -5,11 +5,9 @@ struct ContainerView: View {
     let selectedContainer: String
     let containers: [TabContainer]
 
-    @EnvironmentObject var appState: AppState
+    @Environment(\.windowServices) private var windowServices
     @EnvironmentObject var toolbarManager: ToolbarManager
-    @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var privacyMode: PrivacyMode
-    @EnvironmentObject var toastManager: ToastManager
 
     @State var isDragging = false
     @State private var draggedItem: UUID?
@@ -85,7 +83,6 @@ struct ContainerView: View {
                 }
             }
         }
-        .modifier(LinoWindowDragGesture(isDragging: $isDragging))
     }
 
     private var partitionedTabs: (favorites: [Tab], pinned: [Tab], normal: [Tab]) {
@@ -109,35 +106,35 @@ struct ContainerView: View {
     }
 
     private func addNewTab() {
-        appState.showLauncher = true
+        windowServices?.appState.showLauncher = true
     }
 
     private func removeTab(_ tab: Tab) {
-        tabManager.closeTab(tab: tab)
+        windowServices?.tabManager.closeTab(tab: tab)
     }
 
     private func togglePin(_ tab: Tab) {
-        tabManager.togglePinTab(tab)
+        windowServices?.tabManager.togglePinTab(tab)
     }
 
     private func toggleFavorite(_ tab: Tab) {
-        tabManager.toggleFavTab(tab)
+        windowServices?.tabManager.toggleFavTab(tab)
     }
 
     private func selectTab(_ tab: Tab) {
-        tabManager.activateTab(tab)
+        windowServices?.tabManager.activateTab(tab)
     }
 
     private func moveTab(
         _ tab: Tab,
         _ newContainer: TabContainer
     ) {
-        tabManager
+        windowServices?.tabManager
             .moveTabToContainer(
                 tab,
                 toContainer: newContainer
             )
-        toastManager.show(
+        ToastManager.shared.show(
             L10n.format("Moved to %@ %@", newContainer.emoji, newContainer.name),
             icon: .system("arrow.right.arrow.left")
         )
@@ -148,7 +145,10 @@ struct ContainerView: View {
         draggedItem = tabId
         let provider = TabItemProvider(object: tabId.uuidString as NSString)
         provider.didEnd = {
-            draggedItem = nil
+            DispatchQueue.main.async {
+                isDragging = false
+                draggedItem = nil
+            }
         }
         return provider
     }
@@ -159,56 +159,7 @@ struct ContainerView: View {
     }
 
     private func duplicateTab(_ tab: Tab) {
-        tabManager.duplicateTab(tab)
-    }
-}
-
-private struct LinoWindowDragGesture: ViewModifier {
-    @Binding var isDragging: Bool
-
-    func body(content: Content) -> some View {
-        Group {
-            if isDragging {
-                content
-            } else {
-                if #available(macOS 15.0, *) {
-                    content.gesture(WindowDragGesture())
-                } else {
-                    content.gesture(BackportWindowDragGesture(isDragging: $isDragging))
-                }
-            }
-        }
-    }
-}
-
-private struct BackportWindowDragGesture: Gesture {
-    @Binding var isDragging: Bool
-
-    struct Value: Equatable {
-        static func == (lhs: Value, rhs: Value) -> Bool {
-            true
-        }
-    }
-
-    init(isDragging: Binding<Bool>) {
-        self._isDragging = isDragging
-    }
-
-    var body: some Gesture<Value> {
-        DragGesture()
-            .onChanged { _ in
-                // Makes intent cleaner, if we're dragging, then just return
-                // Maybe some other case needs to be watched for here
-                guard !isDragging else {
-                    return
-                }
-                guard let win = NSApp.keyWindow, let event = NSApp.currentEvent else {
-                    return
-                }
-
-                win.performDrag(with: event)
-            }
-            .map { _ in Value() }
+        windowServices?.tabManager.duplicateTab(tab)
     }
 }
 

@@ -5,17 +5,18 @@ import SwiftUI
 struct AgentCursorOverlay: View {
     let tabID: UUID
 
-    @ObservedObject private var agentTracker = AgentActivityTracker.shared
-    @ObservedObject private var settings = SettingsStore.shared
+    @State private var isTabActive = false
+    @State private var isInterfaceEnabled = SettingsStore.shared.agentInterfaceEnabled
+    @State private var cursorState: AgentCursorState?
 
     private var shouldShow: Bool {
-        settings.agentInterfaceEnabled && agentTracker.isTabActive(tabID)
+        isInterfaceEnabled && isTabActive
     }
 
     var body: some View {
         ZStack {
             if shouldShow {
-                let state = agentTracker.cursorState(for: tabID) ?? AgentCursorState(
+                let state = cursorState ?? AgentCursorState(
                     point: nil,
                     status: "Active",
                     isBusy: false,
@@ -28,6 +29,28 @@ struct AgentCursorOverlay: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: shouldShow)
+        .onAppear {
+            isTabActive = AgentActivityTracker.shared.isTabActive(tabID)
+            isInterfaceEnabled = SettingsStore.shared.agentInterfaceEnabled
+            cursorState = AgentActivityTracker.shared.cursorState(for: tabID)
+        }
+        .onReceive(
+            AgentActivityTracker.shared.$activeTabIDs
+                .map { $0.contains(tabID) }
+                .removeDuplicates()
+        ) { active in
+            isTabActive = active
+        }
+        .onReceive(
+            AgentActivityTracker.shared.$cursorStates
+                .map { $0[tabID] }
+                .removeDuplicates()
+        ) { state in
+            cursorState = state
+        }
+        .onReceive(SettingsStore.shared.$agentInterfaceEnabled.removeDuplicates()) { enabled in
+            isInterfaceEnabled = enabled
+        }
     }
 }
 
@@ -197,6 +220,7 @@ struct AgentCursorIconView: View {
                 )
         }
         .frame(width: Self.canvasSize.width, height: Self.canvasSize.height)
+        .drawingGroup()
         .shadow(color: .black.opacity(0.16), radius: 0.75, x: 0, y: 0.5)
         .shadow(color: .black.opacity(0.20), radius: 3.0, x: 0, y: 1.5)
     }

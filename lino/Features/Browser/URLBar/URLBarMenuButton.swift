@@ -2,17 +2,18 @@ import AppKit
 import SwiftUI
 
 struct URLBarMenuButton: View {
-    @ObservedObject var tab: Tab
+    let tab: Tab
     let foregroundColor: Color
     let onShare: (NSView, NSRect) -> Void
 
+    @State private var pageZoom: CGFloat = 1.0
     @State private var isMenuHovering = false
     @State private var isZoomHovering = false
     @State private var isPopoverPresented = false
     @State private var menuSourceView: NSView?
 
     private var zoomPercent: Int {
-        Int((tab.pageZoom * 100.0).rounded())
+        Int((pageZoom * 100.0).rounded())
     }
 
     private var isCustomZoom: Bool {
@@ -40,7 +41,7 @@ struct URLBarMenuButton: View {
                         .padding(.horizontal, 7)
                         .frame(height: 26)
                         .background(
-                            ConditionallyConcentricRectangle(cornerRadius: cornerRadius)
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                                 .fill(foregroundColor.opacity(isZoomHovering || isPopoverPresented ? 0.14 : 0.08))
                         )
                 }
@@ -58,7 +59,7 @@ struct URLBarMenuButton: View {
                     .foregroundColor(isMenuHovering || isPopoverPresented ? foregroundColor : foregroundColor.opacity(0.7))
                     .frame(width: 30, height: 30)
                     .background(
-                        ConditionallyConcentricRectangle(cornerRadius: cornerRadius)
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .fill(isMenuHovering || isPopoverPresented ? foregroundColor.opacity(0.1) : Color.clear)
                     )
             }
@@ -88,6 +89,15 @@ struct URLBarMenuButton: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: isCustomZoom)
+        .onAppear {
+            pageZoom = tab.pageZoom
+        }
+        .onChange(of: tab.id) { _, _ in
+            pageZoom = tab.pageZoom
+        }
+        .onReceive(tab.$pageZoom.removeDuplicates()) { zoom in
+            pageZoom = zoom
+        }
     }
 }
 

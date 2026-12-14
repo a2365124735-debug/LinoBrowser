@@ -3,6 +3,7 @@ import SwiftUI
 
 struct FavTabsGrid: View {
     @Environment(\.theme) var theme
+    @Environment(\.windowServices) private var windowServices
     @EnvironmentObject var tabManager: TabManager
     let tabs: [Tab]
     @Binding var draggedItem: UUID?
@@ -17,6 +18,9 @@ struct FavTabsGrid: View {
             Tab,
             TabContainer
         ) -> Void
+
+    @State private var activeAgentTabIDs: Set<UUID> = []
+    @State private var agentInterfaceEnabled: Bool = SettingsStore.shared.agentInterfaceEnabled
 
     private var adaptiveColumns: [GridItem] {
         let maxColumns = 3
@@ -43,7 +47,17 @@ struct FavTabsGrid: View {
                         tab: tab,
                         isSelected: tabManager.isActive(tab),
                         isDragging: draggedItem == tab.id,
+                        isAgentActive: agentInterfaceEnabled && activeAgentTabIDs.contains(tab.id),
                         onTap: { onSelect(tab) },
+                        onRestoreActive: {
+                            guard let windowServices else { return }
+                            tab.restoreTransientState(
+                                historyManager: windowServices.historyManager,
+                                downloadManager: windowServices.downloadManager,
+                                tabManager: windowServices.tabManager,
+                                isPrivate: windowServices.privacyMode.isPrivate
+                            )
+                        },
                         onFavoriteToggle: { onFavoriteToggle(tab) },
                         onClose: { onClose(tab) },
                         onDuplicate: { onDuplicate(tab) },
@@ -71,5 +85,15 @@ struct FavTabsGrid: View {
                 tabManager: tabManager
             )
         )
+        .onAppear {
+            activeAgentTabIDs = AgentActivityTracker.shared.activeTabIDs
+            agentInterfaceEnabled = SettingsStore.shared.agentInterfaceEnabled
+        }
+        .onReceive(AgentActivityTracker.shared.$activeTabIDs.removeDuplicates()) { ids in
+            activeAgentTabIDs = ids
+        }
+        .onReceive(SettingsStore.shared.$agentInterfaceEnabled.removeDuplicates()) { enabled in
+            agentInterfaceEnabled = enabled
+        }
     }
 }

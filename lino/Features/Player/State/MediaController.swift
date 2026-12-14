@@ -7,6 +7,18 @@ final class MediaVideoFrameStore: ObservableObject {
     @Published var frames: [UUID: NSImage] = [:]
 }
 
+/// Isolated PiP geometry/drag publisher so 120 Hz drag & resize only invalidates PiP views.
+@MainActor
+final class MediaPiPLayoutState: ObservableObject {
+    @Published var isFloating: Bool = false
+    @Published var floatingOrigin: CGPoint?
+    @Published var floatingWidth: CGFloat = 280
+    @Published var dockedFrameInWindow: CGRect = .zero
+    @Published var measuredDockedHeight: CGFloat = 68
+    @Published var measuredCardHeight: CGFloat = 200
+    @Published var isInteracting: Bool = false
+}
+
 @MainActor
 final class MediaController: ObservableObject {
     struct Session: Identifiable, Equatable {
@@ -31,24 +43,16 @@ final class MediaController: ObservableObject {
     // Published list of sessions ordered by recency (most recent first)
     @Published private(set) var sessions: [Session] = []
     let videoFrameStore = MediaVideoFrameStore()
+    let layoutState = MediaPiPLayoutState()
     var videoFrames: [UUID: NSImage] {
         videoFrameStore.frames
     }
     @Published var isVisible: Bool = false
 
-    // Floating PiP layout state (nil floatingOrigin = docked in sidebar)
-    @Published var isFloating: Bool = false
-    @Published var floatingOrigin: CGPoint?
-    @Published var floatingWidth: CGFloat = 280
-    @Published var dockedFrameInWindow: CGRect = .zero
-    @Published var measuredDockedHeight: CGFloat = 68
-    @Published var measuredCardHeight: CGFloat = 200
-    @Published var isInteracting: Bool = false
-
     func resetFloatingLayout() {
-        isFloating = false
-        floatingOrigin = nil
-        floatingWidth = 280
+        layoutState.isFloating = false
+        layoutState.floatingOrigin = nil
+        layoutState.floatingWidth = 280
     }
 
     /// Weak references to tabs by id so we can run JS in the right webview
@@ -305,11 +309,13 @@ final class MediaController: ObservableObject {
             videoCaptureTimer = nil
             return
         }
+        guard isVisible else { return }
         if !NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && !$0.isMiniaturized }) {
             return
         }
         for tabID in activeVideoCaptureTabIDs {
             guard let session = sessions.first(where: { $0.tabID == tabID }),
+                  session.wasPlayed,
                   session.hasVideo,
                   session.isPlaying || videoFrames[tabID] == nil
             else {

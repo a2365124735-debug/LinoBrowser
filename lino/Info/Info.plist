@@ -59,7 +59,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -77,7 +77,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.web-browser</string>
 	<key>LSMinimumSystemVersion</key>
@@ -86,6 +86,8 @@
 	<string>Allows websites and passkey authentication to use Bluetooth to connect with nearby security keys or devices.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Allows websites to use the camera, for example during video calls.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Lino Browser</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Allows websites to access your location when you grant permission.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -96,11 +98,9 @@
 	</array>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
-	<key>SUEnableInstallerLauncherService</key>
-	<true/>
 	<key>SUFeedURL</key>
-	<string>https://the-vellum.github.io/browser/appcast.xml</string>
+	<string>https://github.com/the-lino/LinoBrowser/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>Ozj+rezzbJAD76RfajtfQ7rFojJbpFSCl/0DcFSBCTI=</string>
+	<string>C+zh8Kr2x/KveX1TXg0FDW8xvsbDXi5XBVWhPUoB8a0=</string>
 </dict>
 </plist>

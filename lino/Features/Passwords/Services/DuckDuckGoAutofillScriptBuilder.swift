@@ -36,6 +36,17 @@ enum DuckDuckGoAutofillScriptBuilder {
     private static var cachedTemplate: String?
     private static var splitTemplateCache: [SplitTemplateKey: SplitTemplate] = [:]
 
+    /// Preloads and caches the default autofill template off the main thread so first login field focus has zero CPU stall.
+    static func prewarm() {
+        _ = buildScript(
+            secret: "__lino_prewarm__",
+            languageCode: currentTwoLetterLanguageCode(),
+            isEnabled: true,
+            isAutofillEnabled: true,
+            isSaveEnabled: true
+        )
+    }
+
     static func loadTemplate() -> String? {
         lock.lock()
         if let cachedTemplate {

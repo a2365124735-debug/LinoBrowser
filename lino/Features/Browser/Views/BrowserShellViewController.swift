@@ -85,6 +85,8 @@ final class BrowserShellViewController: NSViewController {
     private var windowObservers: [NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
     private var lastAppliedFullscreen: Bool?
+    private var lastStructuralSidebarState: (hidden: Bool, position: SidebarPosition)?
+    private var shieldInjectedTabIDs: Set<UUID> = []
     private var isProgrammaticSplitUpdate = false
     private var hasAppliedInitialSplitWidth = false
 
@@ -246,6 +248,7 @@ final class BrowserShellViewController: NSViewController {
         view.addSubview(fileDropOverlayView)
 
         applyBackgroundTint()
+        syncFileDropOverlayVisibility()
     }
 
     private func buildSidebarRoot() -> AnyView {
@@ -257,7 +260,10 @@ final class BrowserShellViewController: NSViewController {
 
     private func buildWindowOverlayRoot() -> AnyView {
         services.wrapWithEnvironment(
-            WindowOverlaysSwiftUIView(overlayState: overlayState),
+            WindowOverlaysSwiftUIView(
+                overlayState: overlayState,
+                mediaLayoutState: services.mediaController.layoutState
+            ),
             window: observedWindow
         )
     }
@@ -289,18 +295,22 @@ final class BrowserShellViewController: NSViewController {
     // MARK: - Bindings
 
     private func bindState() {
+        lastStructuralSidebarState = (services.sidebarManager.isSidebarHidden, services.sidebarManager.sidebarPosition)
+
         services.sidebarManager.objectWillChange
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
-                    self?.syncSidebarState(animated: true)
-                    self?.syncWindowOverlayVisibility()
+                    guard let self else { return }
+                    let current = (self.services.sidebarManager.isSidebarHidden, self.services.sidebarManager.sidebarPosition)
+                    guard self.lastStructuralSidebarState.map({ $0 != current }) ?? true else { return }
+                    self.lastStructuralSidebarState = current
+                    self.syncSidebarState(animated: true)
+                    self.syncWindowOverlayVisibility()
                 }
             }
             .store(in: &cancellables)
 
         services.toolbarManager.objectWillChange
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
                     self?.syncWindowOverlayVisibility()
@@ -330,15 +340,17 @@ final class BrowserShellViewController: NSViewController {
             .sink { [weak self] _ in self?.syncToastOverlayVisibility() }
             .store(in: &cancellables)
 
-        services.mediaController.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.syncBackgroundMediaViews()
-                    self?.syncWindowOverlayVisibility()
-                }
-            }
-            .store(in: &cancellables)
+        Publishers.CombineLatest3(
+            services.mediaController.$sessions.removeDuplicates(),
+            services.mediaController.$isVisible.removeDuplicates(),
+            services.mediaController.layoutState.$isFloating.removeDuplicates()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.syncBackgroundMediaViews()
+            self?.syncWindowOverlayVisibility()
+        }
+        .store(in: &cancellables)
 
         services.downloadManager.$isShowingDownloadsHistory
             .removeDuplicates()
@@ -466,6 +478,9 @@ final class BrowserShellViewController: NSViewController {
         toastOverlayHostingView.rootView = buildToastOverlayRoot()
 
         guard let window else { return }
+        if !window.acceptsMouseMovedEvents {
+            window.acceptsMouseMovedEvents = true
+        }
 
         services.downloadManager.toastManager = ToastManager.shared
         if !services.privacyMode.isPrivate {
@@ -480,12 +495,10 @@ final class BrowserShellViewController: NSViewController {
         }
 
         services.registerHandlers()
-        if let delegate = NSApp.delegate as? AppDelegate {
-            delegate.registerBrowserWindow(window)
-        }
+        (AppDelegate.shared ?? (NSApp.delegate as? AppDelegate))?.registerBrowserWindow(window)
         if SettingsStore.shared.autoUpdateEnabled {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak updateService = services.updateService] in
-                updateService?.checkForUpdatesInBackground()
+                updateService?.checkForUpdatesOnLaunchIfNeeded()
             }
         }
 
@@ -646,6 +659,15 @@ final class BrowserShellViewController: NSViewController {
 
     private func syncToastOverlayVisibility() {
         toastOverlayHostingView.isHidden = ToastManager.shared.toasts.isEmpty
+        syncFileDropOverlayVisibility()
+    }
+
+    private func syncFileDropOverlayVisibility() {
+        // Keep WKWebView as the topmost view during normal browsing; when idle, WKWebView receives Finder drops directly.
+        let hasVisibleOverlay = !windowOverlayHostingView.isHidden || !toastOverlayHostingView.isHidden
+        if fileDropOverlayView.isHidden == hasVisibleOverlay {
+            fileDropOverlayView.isHidden = !hasVisibleOverlay
+        }
     }
 
     private func syncWindowOverlayVisibility() {
@@ -682,9 +704,11 @@ final class BrowserShellViewController: NSViewController {
         overlayHideWorkItem = nil
         if needsOverlay {
             windowOverlayHostingView.isHidden = false
+            syncFileDropOverlayVisibility()
         } else if !windowOverlayHostingView.isHidden {
             let workItem = DispatchWorkItem { [weak self] in
                 self?.windowOverlayHostingView.isHidden = true
+                self?.syncFileDropOverlayVisibility()
             }
             overlayHideWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
@@ -721,10 +745,10 @@ final class BrowserShellViewController: NSViewController {
 
     private func injectSidebarMouseShield(visible: Bool) {
         guard let activeTab = services.tabManager.activeTab else { return }
-        // Always install the bfcache/pageshow janitor so restored documents
-        // drop stale shields even if SwiftUI overlay state lagged behind.
-        activeTab.evaluateJavaScript(Self.installShieldJanitorJS)
+        let tabID = activeTab.id
         if visible {
+            shieldInjectedTabIDs.insert(tabID)
+            activeTab.evaluateJavaScript(Self.installShieldJanitorJS)
             let side = services.sidebarManager.sidebarPosition == .primary ? "left" : "right"
             let widthPX = Int(services.sidebarManager.clampedSidebarWidth(for: max(view.bounds.width, 800)))
             activeTab.evaluateJavaScript(
@@ -744,7 +768,7 @@ final class BrowserShellViewController: NSViewController {
                 document.documentElement.appendChild(d);
                 """
             )
-        } else {
+        } else if shieldInjectedTabIDs.remove(tabID) != nil {
             activeTab.evaluateJavaScript(Self.removeShieldJS)
         }
     }
@@ -788,6 +812,7 @@ final class BrowserShellViewController: NSViewController {
             }()
         if !needsOverlay {
             windowOverlayHostingView.isHidden = true
+            syncFileDropOverlayVisibility()
         }
     }
 
@@ -915,6 +940,7 @@ private struct ToastOverlaySwiftUIView: View {
 /// Hosted in `PassThroughHostingView` so clear regions never block the sidebar / web content.
 private struct WindowOverlaysSwiftUIView: View {
     @ObservedObject var overlayState: WindowOverlayUIState
+    let mediaLayoutState: MediaPiPLayoutState
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var tabManager: TabManager
     @EnvironmentObject private var sidebarManager: SidebarManager
@@ -953,6 +979,7 @@ private struct WindowOverlaysSwiftUIView: View {
                 }
 
                 ShellMediaOverlayContainer(
+                    layoutState: mediaLayoutState,
                     rootSize: rootGeo.size,
                     showFloatingSidebar: overlayState.showFloatingSidebar
                 )
@@ -967,6 +994,7 @@ private struct WindowOverlaysSwiftUIView: View {
 
 private struct ShellMediaOverlayContainer: View {
     @EnvironmentObject private var media: MediaController
+    @ObservedObject var layoutState: MediaPiPLayoutState
     @EnvironmentObject private var tabManager: TabManager
     @EnvironmentObject private var sidebarManager: SidebarManager
     let rootSize: CGSize
@@ -982,17 +1010,17 @@ private struct ShellMediaOverlayContainer: View {
         // Docked PiP is inline in SidebarView (including FloatingSidebar).
         // Never cover an open floating sidebar with a second media overlay —
         // that blocked Space-switcher / bottom-chrome clicks.
-        if media.isFloating { return true }
+        if layoutState.isFloating { return true }
         if sidebarManager.isSidebarHidden, !showFloatingSidebar { return true }
         return false
     }
 
     var body: some View {
         if shouldShowMediaOverlay, rootSize.width > 32, rootSize.height > 32 {
-            let cardWidth = media.isFloating
-                ? max(240, media.floatingWidth)
-                : max(240, media.dockedFrameInWindow.width > 10 ? media.dockedFrameInWindow.width : media.floatingWidth)
-            let cardHeight = max(68, media.measuredCardHeight)
+            let cardWidth = layoutState.isFloating
+                ? max(240, layoutState.floatingWidth)
+                : max(240, layoutState.dockedFrameInWindow.width > 10 ? layoutState.dockedFrameInWindow.width : layoutState.floatingWidth)
+            let cardHeight = max(68, layoutState.measuredCardHeight)
             let bottomLeading = CGPoint(
                 x: 16,
                 y: max(8, rootSize.height - cardHeight - 16)
@@ -1001,23 +1029,23 @@ private struct ShellMediaOverlayContainer: View {
                 x: max(8, rootSize.width - cardWidth - 16),
                 y: max(8, rootSize.height - cardHeight - 16)
             )
-            let rawOrigin: CGPoint = if media.isFloating {
-                media.floatingOrigin ?? bottomTrailing
+            let rawOrigin: CGPoint = if layoutState.isFloating {
+                layoutState.floatingOrigin ?? bottomTrailing
             } else {
                 bottomLeading
             }
-            let clampedOrigin = media.isInteracting
+            let clampedOrigin = layoutState.isInteracting
                 ? rawOrigin
                 : clampMediaOrigin(rawOrigin, cardWidth: cardWidth, cardHeight: cardHeight, in: rootSize)
 
             ZStack(alignment: .topLeading) {
                 Color.clear
                     .allowsHitTesting(false)
-                GlobalMediaPlayer(containerSize: rootSize)
+                GlobalMediaPlayer(layoutState: layoutState, containerSize: rootSize)
                     .frame(width: cardWidth)
                     .offset(x: clampedOrigin.x, y: clampedOrigin.y)
                     .transaction { transaction in
-                        if media.isInteracting {
+                        if layoutState.isInteracting {
                             transaction.animation = nil
                         }
                     }
@@ -1059,12 +1087,12 @@ private struct ShellMediaOverlayContainer: View {
     }
 
     private func repairFloatingOriginIfNeeded(cardWidth: CGFloat, cardHeight: CGFloat) {
-        guard media.isFloating, !media.isInteracting, rootSize.height > 32 else { return }
-        let origin = media.floatingOrigin ?? .zero
+        guard layoutState.isFloating, !layoutState.isInteracting, rootSize.height > 32 else { return }
+        let origin = layoutState.floatingOrigin ?? .zero
         let maxY = rootSize.height - cardHeight - 8
         // Recover origins stuck in the upper band after a Space switch / zero-size clamp.
         if origin.y < rootSize.height * 0.35, maxY > 64 {
-            media.floatingOrigin = CGPoint(
+            layoutState.floatingOrigin = CGPoint(
                 x: min(max(8, origin.x), max(8, rootSize.width - cardWidth - 8)),
                 y: max(8, maxY)
             )

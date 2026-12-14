@@ -19,73 +19,44 @@ final class TabSearchingService: TabSearchingProviding {
         activeContainer: TabContainer? = nil,
         modelContext: ModelContext
     ) -> [Tab] {
-        let activeContainerId = activeContainer?.id ?? UUID()
+        guard let activeContainer else { return [] }
         let trimmedText = text.trimmingCharacters(in: .whitespaces)
+        let now = Date()
 
-        let predicate: Predicate<Tab>
         if trimmedText.isEmpty {
-            predicate = #Predicate { tab in
-                tab.container.id == activeContainerId
-            }
-        } else {
-            predicate = #Predicate { tab in
-                (
-                    tab.urlString.localizedStandardContains(trimmedText) ||
-                        tab.title
-                        .localizedStandardContains(
-                            trimmedText
-                        )
-                ) && tab.container.id == activeContainerId
-            }
+            return activeContainer.tabs
+                .sorted { ($0.lastAccessedAt ?? .distantPast) > ($1.lastAccessedAt ?? .distantPast) }
+                .prefix(40)
+                .map { $0 }
         }
 
-        var descriptor = FetchDescriptor<Tab>(
-            predicate: predicate,
-            sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 40
+        let lowerQuery = trimmedText.lowercased()
+        var scored: [(tab: Tab, score: Double)] = []
+        scored.reserveCapacity(min(activeContainer.tabs.count, 40))
 
-        do {
-            let fetched = try modelContext.fetch(descriptor)
-            let now = Date()
+        for tab in activeContainer.tabs {
+            let lowerTitle = tab.title.lowercased()
+            let lowerURL = tab.urlString.lowercased()
+            let match = max(scoreField(lowerTitle, query: lowerQuery), scoreField(lowerURL, query: lowerQuery))
+            guard match > 0 else { continue }
 
-            return fetched.sorted { result1, result2 in
-                let result1Score = combinedScore(for: result1, query: trimmedText, now: now)
-                let result2Score = combinedScore(for: result2, query: trimmedText, now: now)
-                return result1Score > result2Score
-            }
-
-        } catch {
-            return []
+            let timeInterval = tab.lastAccessedAt.map { now.timeIntervalSince($0) } ?? 1_000_000
+            let recencyBoost = max(0, 1_000_000 - timeInterval)
+            scored.append((tab, Double(match * 1000) + recencyBoost))
         }
+
+        scored.sort { $0.score > $1.score }
+        if scored.count > 40 {
+            return scored.prefix(40).map(\.tab)
+        }
+        return scored.map(\.tab)
     }
 
-    private func combinedScore(for tab: Tab, query: String, now: Date) -> Double {
-        let match = scoreMatch(tab, text: query)
-
-        let timeInterval: TimeInterval = if let accessedAt = tab.lastAccessedAt {
-            now.timeIntervalSince(accessedAt)
-        } else {
-            1_000_000 // far in the past → lowest recency
-        }
-
-        let recencyBoost = max(0, 1_000_000 - timeInterval)
-        return Double(match * 1000) + recencyBoost
-    }
-
-    private func scoreMatch(_ tab: Tab, text: String) -> Int {
-        let text = text.lowercased()
-        let title = tab.title.lowercased()
-        let url = tab.urlString.lowercased()
-
-        func score(_ field: String) -> Int {
-            if field == text { return 100 }
-            if field.hasPrefix(text) { return 90 }
-            if field.contains(text) { return 75 }
-            if text.contains(field) { return 50 }
-            return 0
-        }
-
-        return max(score(title), score(url))
+    private func scoreField(_ field: String, query: String) -> Int {
+        if field == query { return 100 }
+        if field.hasPrefix(query) { return 90 }
+        if field.contains(query) { return 75 }
+        if !field.isEmpty, query.contains(field) { return 50 }
+        return 0
     }
 }

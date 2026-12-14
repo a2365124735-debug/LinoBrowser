@@ -6,6 +6,7 @@ import SwiftData
 import SwiftUI
 
 struct SidebarView: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.theme) private var theme
     @Environment(\.window) var window: NSWindow?
     @EnvironmentObject var tabManager: TabManager
@@ -29,6 +30,8 @@ struct SidebarView: View {
 
     /// Downloads transition state
     @State private var dragOffset: CGFloat = 0
+    @State private var keepDownloadsMounted = false
+    @State private var unmountDownloadsWorkItem: DispatchWorkItem?
 
     private var isShowingDownloads: Bool {
         downloadManager.isShowingDownloadsHistory
@@ -72,18 +75,54 @@ struct SidebarView: View {
                     .opacity(CGFloat(1.0) - 0.5 * progress)
                     .allowsHitTesting(progress < 0.5)
 
-                // Downloads history - slides in from leading edge
-                DownloadsHistoryView()
-                    .frame(width: width)
-                    .offset(x: -width + width * progress)
-                    .shadow(color: .black.opacity(0.08 * Double(progress)), radius: 8, x: 4, y: 0)
-                    .allowsHitTesting(progress >= 0.5)
+                // Downloads history - mounted on demand while preserving the exact slide transition
+                if isShowingDownloads || dragOffset != 0 || keepDownloadsMounted {
+                    DownloadsHistoryView()
+                        .frame(width: width)
+                        .offset(x: -width + width * progress)
+                        .shadow(color: .black.opacity(0.08 * Double(progress)), radius: 8, x: 4, y: 0)
+                        .allowsHitTesting(progress >= 0.5)
+                        .transition(.asymmetric(insertion: .offset(x: -width), removal: .identity))
+                }
             }
             .clipped()
             // Swipe-to-dismiss gesture on the whole sidebar when downloads is showing
             .simultaneousGesture(downloadsNavigationGesture(width: width))
+            .onChange(of: isShowingDownloads) { _, showing in
+                syncDownloadsMountState(showing: showing, dragOffset: dragOffset)
+            }
+            .onChange(of: dragOffset) { _, offset in
+                syncDownloadsMountState(showing: isShowingDownloads, dragOffset: offset)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openSettingsWindow)) { note in
+            let targetWindow = note.object as? NSWindow
+            if let targetWindow, targetWindow !== window {
+                return
+            }
+            if targetWindow == nil, window !== NSApp.keyWindow {
+                return
+            }
+            openWindow(id: "settings")
         }
         .enableInjectionIfDebug()
+    }
+
+    private func syncDownloadsMountState(showing: Bool, dragOffset: CGFloat) {
+        if showing || dragOffset != 0 {
+            unmountDownloadsWorkItem?.cancel()
+            unmountDownloadsWorkItem = nil
+            if !keepDownloadsMounted {
+                keepDownloadsMounted = true
+            }
+        } else if keepDownloadsMounted {
+            unmountDownloadsWorkItem?.cancel()
+            let item = DispatchWorkItem {
+                keepDownloadsMounted = false
+            }
+            unmountDownloadsWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+        }
     }
 
     /// Computes transition progress (0 = spaces visible, 1 = downloads visible)
@@ -236,47 +275,9 @@ struct SidebarView: View {
 
     /// Docked PiP lives in the sidebar itself (not the window overlay), so Space
     /// switches cannot desync a mirrored overlay to the top of the sidebar.
-    @ViewBuilder
     private var dockedMediaSlot: some View {
-        let windowSize = window?.contentView?.bounds.size ?? .zero
-        Group {
-            if media.isFloating {
-                Color.clear
-                    .frame(height: 0)
-            } else {
-                GlobalMediaPlayer(containerSize: windowSize)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .background(
-            DockedMediaWindowFrameReporter { frame in
-                updateDockedFrame(frame)
-            }
-        )
-        .padding(.horizontal, 10)
-    }
-
-    private func updateDockedFrame(_ frame: CGRect) {
-        // During NSPageView container transitions the tab strip can briefly collapse
-        // and report the media slot near the sidebar header — ignore those glitches.
-        if let windowHeight = window?.contentView?.bounds.height, windowHeight > 100 {
-            let isTransientTopJump = frame.minY < windowHeight * 0.40 && frame.height < windowHeight * 0.45
-            if isTransientTopJump, media.dockedFrameInWindow.width > 10 {
-                return
-            }
-        }
-
-        if media.isFloating {
-            let expectedHeight = max(1, media.measuredDockedHeight)
-            media.dockedFrameInWindow = CGRect(
-                x: frame.minX,
-                y: frame.maxY - expectedHeight,
-                width: frame.width,
-                height: expectedHeight
-            )
-        } else {
-            media.dockedFrameInWindow = frame
-        }
+        DockedMediaSlotView(layoutState: media.layoutState, window: window)
+            .padding(.horizontal, 10)
     }
 
     private func onContainerSelected(container: TabContainer) {
@@ -287,6 +288,52 @@ struct SidebarView: View {
 
     private func toggleMaximizeWindow() {
         window?.toggleMaximized()
+    }
+}
+
+private struct DockedMediaSlotView: View {
+    @ObservedObject var layoutState: MediaPiPLayoutState
+    let window: NSWindow?
+
+    var body: some View {
+        let windowSize = window?.contentView?.bounds.size ?? .zero
+        Group {
+            if layoutState.isFloating {
+                Color.clear
+                    .frame(height: 0)
+            } else {
+                GlobalMediaPlayer(layoutState: layoutState, containerSize: windowSize)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .background(
+            DockedMediaWindowFrameReporter { frame in
+                updateDockedFrame(frame)
+            }
+        )
+    }
+
+    private func updateDockedFrame(_ frame: CGRect) {
+        // During NSPageView container transitions the tab strip can briefly collapse
+        // and report the media slot near the sidebar header — ignore those glitches.
+        if let windowHeight = window?.contentView?.bounds.height, windowHeight > 100 {
+            let isTransientTopJump = frame.minY < windowHeight * 0.40 && frame.height < windowHeight * 0.45
+            if isTransientTopJump, layoutState.dockedFrameInWindow.width > 10 {
+                return
+            }
+        }
+
+        if layoutState.isFloating {
+            let expectedHeight = max(1, layoutState.measuredDockedHeight)
+            layoutState.dockedFrameInWindow = CGRect(
+                x: frame.minX,
+                y: frame.maxY - expectedHeight,
+                width: frame.width,
+                height: expectedHeight
+            )
+        } else {
+            layoutState.dockedFrameInWindow = frame
+        }
     }
 }
 

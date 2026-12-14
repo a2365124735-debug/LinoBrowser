@@ -108,6 +108,8 @@ final class PasswordManagerService: ObservableObject {
     private let loadLock = NSLock()
     private let sessionLock = NSLock()
     private var cachedEntries: [SavedPasswordSummary] = []
+    private var domainIndex: [String: [SavedPasswordSummary]] = [:]
+    private var cachedEmailSuggestionsByScope: [String: [PasswordEmailSuggestion]] = [:]
     private var hasLoadedOnce = false
     private var sessionUnlockedUntil: Date?
 
@@ -115,7 +117,7 @@ final class PasswordManagerService: ObservableObject {
     var authenticationEvaluator: ((String) async -> Bool)?
     var nowProvider: () -> Date = { Date() }
 
-    init(serviceName: String = "com.vellumbrowser.app.passwords", preload: Bool = true) {
+    init(serviceName: String = "com.linobrowser.app.passwords", preload: Bool = true) {
         self.serviceName = serviceName
         if preload {
             // Preload Keychain entries off the main thread so first tab creation never stalls on Keychain IPC
@@ -168,8 +170,11 @@ final class PasswordManagerService: ObservableObject {
             } else {
                 finalEntries = loadedEntries
             }
+            let builtIndex = Self.buildDomainIndex(from: finalEntries)
             loadLock.lock()
             cachedEntries = finalEntries
+            domainIndex = builtIndex
+            cachedEmailSuggestionsByScope.removeAll()
             hasLoadedOnce = true
             loadLock.unlock()
             if Thread.isMainThread {
@@ -184,6 +189,8 @@ final class PasswordManagerService: ObservableObject {
         } catch {
             loadLock.lock()
             cachedEntries = []
+            domainIndex = [:]
+            cachedEmailSuggestionsByScope.removeAll()
             hasLoadedOnce = true
             loadLock.unlock()
             let message = error.localizedDescription
@@ -212,11 +219,12 @@ final class PasswordManagerService: ObservableObject {
 
         let isSecureDefaultPort = Self.isSecureDefaultPort(url)
         let targetDomain = Self.registrableDomain(for: host)
+        let domainKey = targetDomain.isEmpty ? host : targetDomain
         let alternateHost = host.hasPrefix("www.")
             ? String(host.dropFirst(4))
             : "www.\(host)"
 
-        return scopedEntries(for: containerID)
+        return indexedEntries(forDomainKey: domainKey, containerID: containerID)
             .compactMap { entry -> (entry: SavedPasswordSummary, rank: Int)? in
                 if entry.origin == origin {
                     return (entry, 0)
@@ -259,9 +267,16 @@ final class PasswordManagerService: ObservableObject {
     }
 
     func emailSuggestions(for containerID: UUID?, limit: Int = 4) -> [PasswordEmailSuggestion] {
-        var seenEmails = Set<String>()
+        let scopeKey = containerID?.uuidString ?? "__global__"
+        loadLock.lock()
+        if let cached = cachedEmailSuggestionsByScope[scopeKey] {
+            loadLock.unlock()
+            return Array(cached.prefix(limit))
+        }
+        loadLock.unlock()
 
-        return scopedEntries(for: containerID)
+        var seenEmails = Set<String>()
+        let computed = scopedEntries(for: containerID)
             .sorted {
                 let lhsDate = $0.lastUsedAt ?? $0.updatedAt
                 let rhsDate = $1.lastUsedAt ?? $1.updatedAt
@@ -288,8 +303,11 @@ final class PasswordManagerService: ObservableObject {
                     updatedAt: entry.updatedAt
                 )
             }
-            .prefix(limit)
-            .map(\.self)
+
+        loadLock.lock()
+        cachedEmailSuggestionsByScope[scopeKey] = computed
+        loadLock.unlock()
+        return Array(computed.prefix(limit))
     }
 
     func entries(for containerID: UUID?) -> [SavedPasswordSummary] {
@@ -331,6 +349,26 @@ final class PasswordManagerService: ObservableObject {
         notes: String? = nil,
         containerID: UUID?
     ) throws {
+        try upsertCredential(
+            for: url,
+            username: username,
+            password: password,
+            notes: notes,
+            containerID: containerID,
+            existingMatch: nil,
+            refreshAfter: true
+        )
+    }
+
+    private func upsertCredential(
+        for url: URL,
+        username: String,
+        password: String,
+        notes: String? = nil,
+        containerID: UUID?,
+        existingMatch: SavedPasswordSummary?,
+        refreshAfter: Bool
+    ) throws {
         guard let normalizedOrigin = Self.normalizedOrigin(from: url),
               let normalizedHost = Self.normalizedHost(from: url)
         else {
@@ -342,11 +380,12 @@ final class PasswordManagerService: ObservableObject {
         let now = nowProvider()
 
         do {
-            if let existing = scopedEntries(for: containerID, includeLegacyFallback: true).first(where: {
+            let resolvedExisting = existingMatch ?? scopedEntries(for: containerID, includeLegacyFallback: true).first(where: {
                 let originMatches = $0.origin == normalizedOrigin
                 let legacyHostMatches = $0.origin == nil && Self.normalizeHost($0.host) == normalizedHost
                 return (originMatches || legacyHostMatches) && $0.username == trimmedUsername
-            }) {
+            })
+            if let existing = resolvedExisting {
                 let metadata = SavedPasswordMetadata(
                     id: existing.id,
                     origin: normalizedOrigin,
@@ -396,7 +435,9 @@ final class PasswordManagerService: ObservableObject {
                 )
             }
 
-            refresh()
+            if refreshAfter {
+                refresh()
+            }
         } catch {
             recordError(error)
             throw error
@@ -465,6 +506,22 @@ final class PasswordManagerService: ObservableObject {
         var added = 0
         var updated = 0
         var skipped = 0
+        var didMutate = false
+        defer {
+            if didMutate {
+                refresh()
+            }
+        }
+
+        let initialEntries = scopedEntries(for: containerID, includeLegacyFallback: true)
+        var existingByKey: [String: SavedPasswordSummary] = [:]
+        for entry in initialEntries {
+            let keyHost = entry.origin ?? Self.normalizeHost(entry.host)
+            let key = "\(keyHost)|\(entry.username)"
+            if existingByKey[key] == nil {
+                existingByKey[key] = entry
+            }
+        }
 
         for record in records {
             guard !record.password.isEmpty,
@@ -477,19 +534,19 @@ final class PasswordManagerService: ObservableObject {
             }
 
             let trimmedUsername = record.username.trimmingCharacters(in: .whitespacesAndNewlines)
-            let existing = scopedEntries(for: containerID, includeLegacyFallback: true).first {
-                let originMatches = $0.origin == normalizedOrigin
-                let legacyHostMatches = $0.origin == nil && Self.normalizeHost($0.host) == normalizedHost
-                return (originMatches || legacyHostMatches) && $0.username == trimmedUsername
-            }
+            let existing = existingByKey["\(normalizedOrigin)|\(trimmedUsername)"]
+                ?? existingByKey["\(normalizedHost)|\(trimmedUsername)"]
 
             try upsertCredential(
                 for: url,
                 username: trimmedUsername,
                 password: record.password,
                 notes: record.notes,
-                containerID: containerID
+                containerID: containerID,
+                existingMatch: existing,
+                refreshAfter: false
             )
+            didMutate = true
 
             if existing != nil {
                 updated += 1
@@ -931,6 +988,25 @@ final class PasswordManagerService: ObservableObject {
 
     private func encode(metadata: SavedPasswordMetadata) throws -> Data {
         try encoder.encode(metadata)
+    }
+
+    private static func buildDomainIndex(from entries: [SavedPasswordSummary]) -> [String: [SavedPasswordSummary]] {
+        var index: [String: [SavedPasswordSummary]] = [:]
+        for entry in entries {
+            let entryHost = normalizeHost(entry.host)
+            let domain = registrableDomain(for: entryHost)
+            let key = domain.isEmpty ? entryHost : domain
+            index[key, default: []].append(entry)
+        }
+        return index
+    }
+
+    private func indexedEntries(forDomainKey key: String, containerID: UUID?) -> [SavedPasswordSummary] {
+        loadLock.lock()
+        let candidates = domainIndex[key] ?? []
+        loadLock.unlock()
+        guard let containerID else { return candidates }
+        return candidates.filter { $0.containerID == containerID }
     }
 
     private func scopedEntries(for containerID: UUID?, includeLegacyFallback: Bool = false) -> [SavedPasswordSummary] {

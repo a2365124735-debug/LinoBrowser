@@ -119,7 +119,12 @@ class DownloadManager: ObservableObject {
 
         activeDownloadTasks[download.id] = downloadTask
         activeDownloads.append(download)
-        refreshRecentDownloads()
+        if !recentDownloads.contains(where: { $0.id == download.id }) {
+            recentDownloads.insert(download, at: 0)
+            if recentDownloads.count > 50 {
+                recentDownloads.removeLast(recentDownloads.count - 50)
+            }
+        }
 
         // Ensure SwiftUI picks up the change when called from WKDownload callbacks
         DispatchQueue.main.async {
@@ -167,7 +172,8 @@ class DownloadManager: ObservableObject {
 
         activeDownloadTasks.removeValue(forKey: download.id)
         activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
+        recomputeAggregateProgress()
+        objectWillChange.send()
 
         replaceDownloadToast(
             for: download.id,
@@ -184,7 +190,8 @@ class DownloadManager: ObservableObject {
 
         activeDownloadTasks.removeValue(forKey: download.id)
         activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
+        recomputeAggregateProgress()
+        objectWillChange.send()
 
         replaceDownloadToast(
             for: download.id,
@@ -205,7 +212,8 @@ class DownloadManager: ObservableObject {
         try? modelContext.save()
 
         activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
+        recomputeAggregateProgress()
+        objectWillChange.send()
 
         replaceDownloadToast(
             for: download.id,
@@ -320,7 +328,7 @@ class DownloadManager: ObservableObject {
         }
 
         try? modelContext.save()
-        refreshRecentDownloads()
+        recentDownloads.removeAll { $0.status == .completed }
     }
 
     func clearNonActiveDownloads() {
@@ -332,7 +340,9 @@ class DownloadManager: ObservableObject {
         }
 
         try? modelContext.save()
-        refreshRecentDownloads()
+        recentDownloads.removeAll {
+            $0.status == .completed || $0.status == .failed || $0.status == .cancelled
+        }
     }
 
     func deleteDownload(_ download: Download) {
@@ -343,7 +353,7 @@ class DownloadManager: ObservableObject {
 
         modelContext.delete(download)
         try? modelContext.save()
-        refreshRecentDownloads()
+        recentDownloads.removeAll { $0.id == download.id }
     }
 
     func openDownloadInFinder(_ download: Download) {

@@ -26,8 +26,6 @@ macOS 因此可能拦截第一次打开，这不代表应用已损坏。
 xattr -dr com.apple.quarantine "/Applications/Lino.app"
 open "/Applications/Lino.app"
 
-如果应用名称是 Vellum.app，把上面路径中的 Lino.app 换成 Vellum.app。
-
 仍然打不开时
 
 - 确认应用已经放进「应用程序」，而不是直接从磁盘映像里运行。

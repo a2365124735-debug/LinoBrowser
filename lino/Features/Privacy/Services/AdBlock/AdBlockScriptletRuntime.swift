@@ -20,6 +20,13 @@ final class AdBlockScriptletRuntime {
     private var scriptletsByName: [String: String]?
     private var scriptletsVersion: String = "2.3.1"
     private var cachedExtendedCSSSource: String?
+    private static let simpleUpwardRegex = try! NSRegularExpression(pattern: #":upward\(([1-9]\d*)\)\s*$"#)
+
+    /// Preloads bundled scriptlet definitions and patched extended-CSS runtime off the main thread.
+    func prewarm() {
+        _ = ensureScriptletsLoaded()
+        _ = extendedCSSSource()
+    }
 
     private func ensureScriptletsLoaded() -> (version: String, map: [String: String]) {
         lock.lock()
@@ -129,7 +136,10 @@ final class AdBlockScriptletRuntime {
     /// without loading the ExtendedCss JS runtime (notably YouTube's single `:upward(2)` rule).
     static func rewriteSimpleUpwardSelector(_ selector: String) -> String? {
         let trimmed = selector.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let upwardRange = trimmed.range(of: #":upward\(([1-9]\d*)\)\s*$"#, options: .regularExpression) else {
+        let nsRange = NSRange(trimmed.startIndex ..< trimmed.endIndex, in: trimmed)
+        guard let match = simpleUpwardRegex.firstMatch(in: trimmed, options: [], range: nsRange),
+              let upwardRange = Range(match.range, in: trimmed)
+        else {
             return nil
         }
         let nString = trimmed[upwardRange]
@@ -183,6 +193,38 @@ final class AdBlockScriptletRuntime {
         return !nonStandardTokens.contains(where: { lower.contains($0) })
     }
 
+    /// Rewrites pure visual `#$?# <selector> { remove: true; }` rules into native CSS hiding rules
+    /// so pages with no `:contains` / `:matches-css` rules skip loading `extended-css.min.js` completely.
+    static func promoteSimpleRemoveRule(_ rule: String) -> String? {
+        guard let openBrace = rule.firstIndex(of: "{"),
+              let closeBrace = rule.lastIndex(of: "}"),
+              openBrace < closeBrace
+        else {
+            return nil
+        }
+        let body = rule[rule.index(after: openBrace)..<closeBrace]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "")
+        guard body == "remove:true" || body == "remove:true;" else {
+            return nil
+        }
+        let selector = rule[..<openBrace].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !selector.isEmpty, isNativeCompatibleCSS(selector) else {
+            return nil
+        }
+        let nonVisualTags = ["style", "script", "link", "meta", "title", "base"]
+        for rawPart in selector.split(separator: ",") {
+            let part = rawPart.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if nonVisualTags.contains(where: { tag in
+                part == tag || part.hasPrefix("\(tag)[") || part.hasPrefix("\(tag)#") || part.hasPrefix("\(tag).")
+            }) {
+                return nil
+            }
+        }
+        return "\(selector) { display: none !important; }"
+    }
+
     func lookupScriptlet(named name: String) -> String? {
         ensureScriptletsLoaded().map[name]
     }
@@ -201,14 +243,36 @@ final class AdBlockScriptletRuntime {
         )
     }
 
+    private func partitionExtendedCSS(_ extendedCss: [String]) -> (nativeCSS: [String], jsOnlyExtended: [String]) {
+        guard !extendedCss.isEmpty else { return ([], []) }
+        var nativeCSS: [String] = []
+        var jsOnly: [String] = []
+        for rule in extendedCss {
+            let candidate = Self.rewriteSimpleUpwardSelector(rule) ?? rule
+            // Keep remove:{true} rules on the main-frame extended-css path. Promoting them into
+            // every-iframe document_start CSS was a Speedometer regression (more StyleResolver work).
+            if Self.isNativeCompatibleCSS(candidate) {
+                nativeCSS.append(candidate)
+            } else {
+                jsOnly.append(candidate)
+            }
+        }
+        return (nativeCSS, jsOnly)
+    }
+
     /// Splits early scriptlets/CSS (`atDocumentStart`) from heavy extended-CSS (`atDocumentEnd`,
     /// main-frame-only) so iframes never parse `extended-css.min.js` and FCP is never blocked.
     func buildUserScripts(
         for configuration: WebExtension.Configuration,
         pageURL: URL
     ) -> (scripts: [WKUserScript], fingerprint: String)? {
-        let earlySource = buildEarlyScriptSource(for: configuration, pageURL: pageURL)
-        let extendedCSSScriptSource = buildExtendedCSSScriptSource(for: configuration)
+        let partitioned = partitionExtendedCSS(configuration.extendedCss)
+        let earlySource = buildEarlyScriptSource(
+            for: configuration,
+            promotedNativeCSS: partitioned.nativeCSS,
+            pageURL: pageURL
+        )
+        let extendedCSSScriptSource = buildExtendedCSSScriptSource(jsOnlyExtended: partitioned.jsOnlyExtended)
 
         var scripts: [WKUserScript] = []
         var fingerprintParts: [String] = []
@@ -245,11 +309,16 @@ final class AdBlockScriptletRuntime {
         for configuration: WebExtension.Configuration,
         pageURL: URL
     ) -> String? {
+        let partitioned = partitionExtendedCSS(configuration.extendedCss)
         var blocks: [String] = []
-        if let early = buildEarlyScriptSource(for: configuration, pageURL: pageURL) {
+        if let early = buildEarlyScriptSource(
+            for: configuration,
+            promotedNativeCSS: partitioned.nativeCSS,
+            pageURL: pageURL
+        ) {
             blocks.append(early)
         }
-        if let ext = buildExtendedCSSScriptSource(for: configuration) {
+        if let ext = buildExtendedCSSScriptSource(jsOnlyExtended: partitioned.jsOnlyExtended) {
             blocks.append(ext)
         }
         guard !blocks.isEmpty else { return nil }
@@ -258,15 +327,9 @@ final class AdBlockScriptletRuntime {
 
     private func buildEarlyScriptSource(
         for configuration: WebExtension.Configuration,
+        promotedNativeCSS: [String],
         pageURL: URL
     ) -> String? {
-        let rewrittenExtended = configuration.extendedCss.map { rule -> String in
-            if let rewritten = Self.rewriteSimpleUpwardSelector(rule) {
-                return rewritten
-            }
-            return rule
-        }
-        let promotedNativeCSS = rewrittenExtended.filter { Self.isNativeCompatibleCSS($0) }
         let combinedCSS = configuration.css + promotedNativeCSS
         let hasCSS = !combinedCSS.isEmpty
         let hasScriptlets = !configuration.scriptlets.isEmpty
@@ -342,15 +405,8 @@ final class AdBlockScriptletRuntime {
     }
 
     private func buildExtendedCSSScriptSource(
-        for configuration: WebExtension.Configuration
+        jsOnlyExtended: [String]
     ) -> String? {
-        let rewrittenExtended = configuration.extendedCss.map { rule -> String in
-            if let rewritten = Self.rewriteSimpleUpwardSelector(rule) {
-                return rewritten
-            }
-            return rule
-        }
-        let jsOnlyExtended = rewrittenExtended.filter { !Self.isNativeCompatibleCSS($0) }
         guard !jsOnlyExtended.isEmpty,
               let extLib = extendedCSSSource()
         else {

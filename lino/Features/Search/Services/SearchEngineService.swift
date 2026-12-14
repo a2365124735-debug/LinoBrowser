@@ -1,7 +1,7 @@
 import os.log
 import SwiftUI
 
-private let logger = Logger(subsystem: "com.vellumbrowser.lino", category: "SearchEngineService")
+private let logger = Logger(subsystem: "com.linobrowser.lino", category: "SearchEngineService")
 
 enum SearchEngineID: String, CaseIterable {
     case youtube = "YouTube"

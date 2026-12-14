@@ -52,7 +52,7 @@ cat > "$EXPORT_OPTIONS_PLIST" <<EOF
     <string>${TEAM_ID}</string>
     <key>provisioningProfiles</key>
     <dict>
-        <key>com.vellumbrowser.app</key>
+        <key>com.linobrowser.app</key>
         <string>${DEVELOPER_ID_PROFILE}</string>
     </dict>
 </dict>
@@ -60,21 +60,21 @@ cat > "$EXPORT_OPTIONS_PLIST" <<EOF
 EOF
 
 echo "Archiving (this may take a few minutes)..."
+ARCHIVE_ARGS=(
+    archive
+    -scheme lino
+    -configuration Release
+    -destination "platform=macOS,arch=arm64"
+    -archivePath "$ARCHIVE_PATH"
+    -skipPackagePluginValidation
+    "DEVELOPMENT_TEAM=${TEAM_ID}"
+    "CODE_SIGN_IDENTITY=${SIGNING_IDENTITY}"
+    "PROVISIONING_PROFILE_SPECIFIER=${DEVELOPER_ID_PROFILE}"
+)
 if command -v xcbeautify >/dev/null 2>&1; then
-    xcodebuild archive \
-        -scheme lino \
-        -configuration Release \
-        -destination "platform=macOS,arch=arm64" \
-        -archivePath "$ARCHIVE_PATH" \
-        -skipPackagePluginValidation \
-        2>&1 | xcbeautify
+    xcodebuild "${ARCHIVE_ARGS[@]}" 2>&1 | xcbeautify
 else
-    xcodebuild archive \
-        -scheme lino \
-        -configuration Release \
-        -destination "platform=macOS,arch=arm64" \
-        -archivePath "$ARCHIVE_PATH" \
-        -skipPackagePluginValidation
+    xcodebuild "${ARCHIVE_ARGS[@]}"
 fi
 
 [[ -d "$ARCHIVE_PATH" ]] || die "Archive failed — ${ARCHIVE_PATH} not found."

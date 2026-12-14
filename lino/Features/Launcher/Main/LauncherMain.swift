@@ -4,6 +4,7 @@ struct LauncherMain: View {
     @Binding var text: String
     @Binding var match: LauncherMatch?
     var isFocused: FocusState<Bool>.Binding
+    var autoFocus: Bool = false
     let onTabPress: () -> Void
     let onSubmit: (String?) -> Void
     @ObservedObject var viewModel: LauncherViewModel
@@ -57,7 +58,13 @@ struct LauncherMain: View {
                         viewModel.moveFocusedElement(.down)
                     },
                     cursorColor: match?.color ?? theme.foreground,
-                    placeholder: getPlaceholder(match: match)
+                    placeholder: getPlaceholder(match: match),
+                    shouldFocus: autoFocus || isFocused.wrappedValue,
+                    onFocusChange: { focused in
+                        if focused, !isFocused.wrappedValue {
+                            isFocused.wrappedValue = true
+                        }
+                    }
                 )
                 .onChange(of: text) { _, newValue in
                     viewModel.currentText = newValue
@@ -86,9 +93,9 @@ struct LauncherMain: View {
         .frame(minWidth: 320, maxWidth: 814, alignment: .leading)
         .background(theme.launcherMainBackground)
         .background(BlurEffectView(material: .popover, blendingMode: .withinWindow))
-        .clipShape(ConditionallyConcentricRectangle(cornerRadius: 18, style: .continuous))
+        .clipConditionallyConcentric(cornerRadius: 18, style: .continuous)
         .overlay(
-            ConditionallyConcentricRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(
                     Color(match?.color ?? theme.foreground)
                         .opacity(match == nil ? 0.06 : 0.16),

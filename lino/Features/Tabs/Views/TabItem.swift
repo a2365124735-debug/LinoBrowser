@@ -4,7 +4,8 @@ import SwiftUI
 private enum LocalFavIconCache {
     static let shared: NSCache<NSURL, NSImage> = {
         let cache = NSCache<NSURL, NSImage>()
-        cache.countLimit = 200
+        cache.countLimit = 1000
+        cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
 }
@@ -133,17 +134,15 @@ struct TabItem: View {
     let tab: Tab
     let isSelected: Bool
     let isDragging: Bool
+    var isAgentActive: Bool = false
     let onTap: () -> Void
+    let onRestoreActive: () -> Void
     let onPinToggle: () -> Void
     let onFavoriteToggle: () -> Void
     let onClose: () -> Void
     let onDuplicate: () -> Void
     let onMoveToContainer: (TabContainer) -> Void
     @Environment(\.colorScheme) private var colorScheme
-    @EnvironmentObject var tabManager: TabManager
-    @EnvironmentObject var historyManager: HistoryManager
-    @EnvironmentObject var downloadManager: DownloadManager
-    @EnvironmentObject var privacyMode: PrivacyMode
     let availableContainers: [TabContainer]
 
     @Environment(\.theme) private var theme
@@ -163,14 +162,8 @@ struct TabItem: View {
             actionButton
         }
         .onAppear {
-            if tabManager.isActive(tab) {
-                tab
-                    .restoreTransientState(
-                        historyManager: historyManager,
-                        downloadManager: downloadManager,
-                        tabManager: tabManager,
-                        isPrivate: privacyMode.isPrivate
-                    )
+            if isSelected {
+                onRestoreActive()
             }
         }
         .padding(8)
@@ -178,16 +171,16 @@ struct TabItem: View {
         .background(backgroundColor, in: .rect(cornerRadius: 10))
         .overlay {
             if isDragging {
-                ConditionallyConcentricRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(
                         theme.invertedSolidWindowBackgroundColor.opacity(0.25),
                         style: StrokeStyle(lineWidth: 1, dash: [5, 5])
                     )
-            } else {
+            } else if isAgentActive {
                 TabAgentRainbowShimmer(tabID: tab.id, isSelected: isSelected, cornerRadius: 10)
             }
         }
-        .contentShape(ConditionallyConcentricRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture {
             onTap()
         }

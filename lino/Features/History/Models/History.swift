@@ -4,7 +4,7 @@ import SwiftData
 /// SwiftData model for a browsing history entry
 @Model
 final class History {
-    #Index<History>([\.urlString], [\.lastAccessedAt])
+    #Index<History>([\.containerID], [\.urlString], [\.lastAccessedAt])
 
     @Attribute(.unique) var id: UUID // Unique identifier
     var url: URL
@@ -15,6 +15,7 @@ final class History {
     var createdAt: Date
     var visitCount: Int
     var lastAccessedAt: Date
+    var containerID: UUID?
 
     @Relationship(inverse: \TabContainer.history) var container: TabContainer?
 
@@ -27,6 +28,7 @@ final class History {
         createdAt: Date,
         lastAccessedAt: Date,
         visitCount: Int,
+        containerID: UUID? = nil,
         container: TabContainer? = nil
     ) {
         self.id = id
@@ -38,6 +40,7 @@ final class History {
         self.lastAccessedAt = lastAccessedAt
         self.visitCount = visitCount
         self.faviconLocalFile = faviconLocalFile
+        self.containerID = containerID ?? container?.id
         self.container = container
     }
 }

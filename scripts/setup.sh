@@ -34,10 +34,11 @@ ensure_formula xcodegen xcodegen
 ensure_formula swiftlint swiftlint
 ensure_formula swiftformat swiftformat
 ensure_formula xcbeautify xcbeautify
-ensure_formula lefthook lefthook
-
-lefthook install
-echo "Git hooks installed."
+if [ -f "lefthook.yml" ] || [ -f ".lefthook.yml" ]; then
+    ensure_formula lefthook lefthook
+    lefthook install
+    echo "Git hooks installed."
+fi
 
 xcodegen
 echo "Xcode project generated."

@@ -74,7 +74,7 @@ struct DownloadListItem: View {
     @EnvironmentObject var downloadManager: DownloadManager
     @Environment(\.theme) private var theme
 
-    var body: some View {
+    private var rowBody: some View {
         HStack(spacing: 12) {
             // File icon
             Image(systemName: fileIcon)
@@ -152,6 +152,20 @@ struct DownloadListItem: View {
             if download.status == .completed {
                 downloadManager.openDownloadInFinder(download)
             }
+        }
+    }
+
+    var body: some View {
+        if download.status == .completed, let url = download.destinationURL {
+            rowBody
+                .onDrag {
+                    guard FileManager.default.fileExists(atPath: url.path) else {
+                        return NSItemProvider()
+                    }
+                    return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
+                }
+        } else {
+            rowBody
         }
     }
 

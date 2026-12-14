@@ -48,6 +48,12 @@ Declared in `project.yml` and linked into the app (or Debug builds).
 - Use: compile AdGuard/EasyList-compatible rules into WebKit content-blocker / advanced blocking payloads
 - License: GPL-3.0
 
+#### Transitive SwiftPM packages (via SafariConverterLib)
+
+- **[ameshkov/swift-psl](https://github.com/ameshkov/swift-psl)** (`1.1.218`, MIT) — Public Suffix List lookup and bundled `swift-psl_PublicSuffixList.bundle`
+- **[gumob/PunycodeSwift](https://github.com/gumob/PunycodeSwift)** (`3.0.0`, MIT) — IDNA / Punycode domain conversion
+- **[apple/swift-argument-parser](https://github.com/apple/swift-argument-parser)** (`1.5.0`, Apache-2.0) — transitive package dependency of `SafariConverterLib`
+
 ---
 
 ## Bundled native binary

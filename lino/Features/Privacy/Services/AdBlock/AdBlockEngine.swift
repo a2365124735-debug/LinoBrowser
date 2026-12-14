@@ -18,28 +18,38 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
     private let updater: AdBlockFilterUpdater
     private let ruleListStore: WKContentRuleListStore
     private let compilationQueue = DispatchQueue(
-        label: "com.vellumbrowser.adblock.compile",
+        label: "com.linobrowser.adblock.compile",
         qos: .utility
     )
     /// FilterEngine's RegexCache is process-global and not thread-safe.
     /// All WebExtension build/lookup traffic must stay on this serial queue.
     private let filterEngineQueue = DispatchQueue(
-        label: "com.vellumbrowser.adblock.filter-engine",
+        label: "com.linobrowser.adblock.filter-engine",
         qos: .utility
     )
-    private static let filterEngineQueueKey = DispatchSpecificKey<UInt8>()
+    private let filterEngineLock = NSRecursiveLock()
 
     private let cacheLock = NSLock()
     private var cachedRuleLists: [String: WKContentRuleList] = [:]
     private var pendingCallbacks: [String: [(WKContentRuleList?) -> Void]] = [:]
     private var cachedWebExtensions: [AdBlockCategoryMask: WebExtension] = [:]
     private var warmingWebExtensionMasks: Set<AdBlockCategoryMask> = []
-    private var advancedScriptCache: [String: CachedAdvancedScripts] = [:]
+    private var warmingScriptKeys: Set<String> = []
+    private let advancedScriptCache: NSCache<NSString, CachedAdvancedScriptsBox> = {
+        let cache = NSCache<NSString, CachedAdvancedScriptsBox>()
+        cache.countLimit = 512
+        return cache
+    }()
     private var hasScheduledAutoUpdate = false
 
-    private struct CachedAdvancedScripts {
+    private final class CachedAdvancedScriptsBox: NSObject, @unchecked Sendable {
         let scripts: [WKUserScript]
         let fingerprint: String
+
+        init(scripts: [WKUserScript], fingerprint: String) {
+            self.scripts = scripts
+            self.fingerprint = fingerprint
+        }
     }
 
     init(
@@ -49,7 +59,6 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         self.storage = storage
         self.updater = AdBlockFilterUpdater(storage: storage)
         self.ruleListStore = ruleListStore
-        self.filterEngineQueue.setSpecific(key: Self.filterEngineQueueKey, value: 1)
 
         let metadata = storage.loadMetadata()
         self.lastUpdated = metadata.lastUpdated
@@ -59,10 +68,9 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
     }
 
     private func withFilterEngine<T>(_ body: () -> T) -> T {
-        if DispatchQueue.getSpecific(key: Self.filterEngineQueueKey) != nil {
-            return body()
-        }
-        return filterEngineQueue.sync(execute: body)
+        filterEngineLock.lock()
+        defer { filterEngineLock.unlock() }
+        return body()
     }
 
     func prewarm(masks: [AdBlockCategoryMask]? = nil) {
@@ -89,8 +97,11 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
 
         group.notify(queue: filterEngineQueue) { [weak self] in
             guard let self else { return }
-            for mask in uniqueMasks {
-                _ = self.webExtensionUnlocked(for: mask)
+            AdBlockScriptletRuntime.shared.prewarm()
+            self.withFilterEngine {
+                for mask in uniqueMasks {
+                    _ = self.webExtensionUnlocked(for: mask)
+                }
             }
             self.pruneStaleRuleLists(keeping: self.storage.loadMetadata())
         }
@@ -104,7 +115,10 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         loadOrCompileMask(mask) { [weak self] _ in
             guard let self else { return }
             self.filterEngineQueue.async {
-                _ = self.webExtensionUnlocked(for: mask)
+                AdBlockScriptletRuntime.shared.prewarm()
+                self.withFilterEngine {
+                    _ = self.webExtensionUnlocked(for: mask)
+                }
             }
         }
     }
@@ -133,17 +147,17 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
 
         let outcome = await updater.performUpdate(force: force)
 
-        for bucket in outcome.changedBuckets {
-            let identifier = outcome.metadata.ruleListIdentifier(for: bucket)
-            if let json = storage.loadCompiledJSON(for: bucket) {
-                await compileAndCacheRuleList(identifier: identifier, json: json)
-            }
-        }
-
         if !outcome.changedBuckets.isEmpty {
             clearCachedRuleLists()
             storage.clearFilterEngines()
             clearCachedWebExtensions()
+
+            for bucket in outcome.changedBuckets {
+                let identifier = outcome.metadata.ruleListIdentifier(for: bucket)
+                if let json = storage.loadCompiledJSON(for: bucket) {
+                    await compileAndCacheRuleList(identifier: identifier, json: json)
+                }
+            }
             _ = webExtension(for: .default)
             pruneStaleRuleLists(keeping: outcome.metadata)
         }
@@ -267,6 +281,49 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
     /// Non-blocking lookup of compiled advanced scripts (CSS, scriptlets, and main-frame-only extended CSS).
     /// Returns `nil` immediately if the URL has no matching advanced rules or while the FilterEngine warms up
     /// asynchronously off the main thread.
+    enum AdvancedScriptsCacheLookup {
+        case hit((scripts: [WKUserScript], fingerprint: String)?)
+        case miss
+    }
+
+    /// Lock-free / non-blocking cache check for navigation critical path.
+    func cachedAdvancedUserScriptsIfReady(
+        for url: URL,
+        privacySettings: SpacePrivacySettings
+    ) -> AdvancedScriptsCacheLookup {
+        guard privacySettings.adBlock.enabled,
+              !privacySettings.adBlock.isDomainAllowed(for: url),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(), !host.isEmpty
+        else {
+            return .hit(nil)
+        }
+
+        let mask = AdBlockCategoryMask(privacySettings: privacySettings)
+        guard !mask.isEmpty else { return .hit(nil) }
+
+        let cacheKey = "\(mask.rawValue)|\(host)"
+        if let cached = advancedScriptCache.object(forKey: cacheKey as NSString) {
+            return .hit(cached.scripts.isEmpty ? nil : (cached.scripts, cached.fingerprint))
+        }
+        return .miss
+    }
+
+    /// Performs uncached FilterEngine lookup and scriptlet assembly off the main thread.
+    func resolveAdvancedUserScriptsAsync(
+        for url: URL,
+        privacySettings: SpacePrivacySettings,
+        completion: @escaping @MainActor ((scripts: [WKUserScript], fingerprint: String)?) -> Void
+    ) {
+        filterEngineQueue.async { [weak self] in
+            let result = self?.makeAdvancedUserScripts(for: url, privacySettings: privacySettings)
+            DispatchQueue.main.async {
+                completion(result)
+            }
+        }
+    }
+
     func makeAdvancedUserScripts(
         for url: URL,
         privacySettings: SpacePrivacySettings
@@ -284,25 +341,38 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         guard !mask.isEmpty else { return nil }
 
         let cacheKey = "\(mask.rawValue)|\(host)"
-        cacheLock.lock()
-        if let cached = advancedScriptCache[cacheKey] {
-            cacheLock.unlock()
+        if let cached = advancedScriptCache.object(forKey: cacheKey as NSString) {
             return cached.scripts.isEmpty ? nil : (cached.scripts, cached.fingerprint)
         }
-        cacheLock.unlock()
 
         guard let webExt = cachedWebExtensionIfReady(for: mask) else {
             return nil
         }
-        // FilterEngine.lookup mutates a shared RegexCache — keep it serialized.
-        let config = withFilterEngine { webExt.lookup(pageUrl: url, topUrl: nil) }
+        // FilterEngine.lookup mutates a shared RegexCache — keep it serialized without stalling MainActor.
+        let acquired: Bool
+        if Thread.isMainThread {
+            acquired = filterEngineLock.try()
+        } else {
+            filterEngineLock.lock()
+            acquired = true
+        }
+        guard acquired else {
+            scheduleAsyncAdvancedScriptLookup(cacheKey: cacheKey, url: url, privacySettings: privacySettings)
+            return nil
+        }
+        let config = webExt.lookup(pageUrl: url, topUrl: nil)
+        filterEngineLock.unlock()
+
         guard let config else {
-            storeAdvancedScriptCache(key: cacheKey, value: CachedAdvancedScripts(scripts: [], fingerprint: ""))
+            storeAdvancedScriptCache(
+                key: cacheKey,
+                value: CachedAdvancedScriptsBox(scripts: [], fingerprint: "")
+            )
             return nil
         }
 
         let built = AdBlockScriptletRuntime.shared.buildUserScripts(for: config, pageURL: url)
-        let entry = CachedAdvancedScripts(
+        let entry = CachedAdvancedScriptsBox(
             scripts: built?.scripts ?? [],
             fingerprint: built?.fingerprint ?? ""
         )
@@ -310,13 +380,27 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         return entry.scripts.isEmpty ? nil : (entry.scripts, entry.fingerprint)
     }
 
-    private func storeAdvancedScriptCache(key: String, value: CachedAdvancedScripts) {
+    private func scheduleAsyncAdvancedScriptLookup(
+        cacheKey: String,
+        url: URL,
+        privacySettings: SpacePrivacySettings
+    ) {
         cacheLock.lock()
-        if advancedScriptCache.count >= 256 {
-            advancedScriptCache.removeAll()
-        }
-        advancedScriptCache[key] = value
+        let shouldSchedule = warmingScriptKeys.insert(cacheKey).inserted
         cacheLock.unlock()
+        guard shouldSchedule else { return }
+
+        filterEngineQueue.async { [weak self] in
+            guard let self else { return }
+            _ = self.makeAdvancedUserScripts(for: url, privacySettings: privacySettings)
+            self.cacheLock.lock()
+            self.warmingScriptKeys.remove(cacheKey)
+            self.cacheLock.unlock()
+        }
+    }
+
+    private func storeAdvancedScriptCache(key: String, value: CachedAdvancedScriptsBox) {
+        advancedScriptCache.setObject(value, forKey: key as NSString)
     }
 
     // MARK: - Private Helpers
@@ -516,8 +600,9 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
     private func clearCachedWebExtensions() {
         cacheLock.lock()
         cachedWebExtensions.removeAll()
-        advancedScriptCache.removeAll()
+        warmingScriptKeys.removeAll()
         cacheLock.unlock()
+        advancedScriptCache.removeAllObjects()
     }
 
     private func cachedWebExtensionIfReady(for mask: AdBlockCategoryMask) -> WebExtension? {
@@ -532,7 +617,9 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         if shouldWarm {
             filterEngineQueue.async { [weak self] in
                 guard let self else { return }
-                _ = self.webExtensionUnlocked(for: mask)
+                self.withFilterEngine {
+                    _ = self.webExtensionUnlocked(for: mask)
+                }
                 self.cacheLock.lock()
                 self.warmingWebExtensionMasks.remove(mask)
                 self.cacheLock.unlock()
@@ -562,18 +649,23 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
             return nil
         }
 
-        // If binary FilterEngine index isn't built yet, build it from bucket advanced rules.
+        // If binary FilterEngine index isn't built yet, prefer saved combined mask advanced rules
+        // to avoid re-running full 200k-line bucket conversion on cold start.
         let probeURL = URL(string: "https://example.com")!
         if webExt.lookup(pageUrl: probeURL, topUrl: nil) == nil {
-            var mergedAdvanced: [String] = []
-            for bucket in mask.buckets {
-                _ = updater.ensureBucketCompiledIfNeeded(bucket)
-                if let adv = storage.loadCompiledAdvancedRules(for: bucket), !adv.isEmpty {
-                    mergedAdvanced.append(adv)
+            if let combinedMaskText = storage.loadCompiledMaskAdvancedRules(for: mask) {
+                _ = try? webExt.buildFilterEngine(rules: combinedMaskText)
+            } else {
+                var mergedAdvanced: [String] = []
+                for bucket in mask.buckets {
+                    _ = updater.ensureBucketCompiledIfNeeded(bucket)
+                    if let adv = storage.loadCompiledAdvancedRules(for: bucket), !adv.isEmpty {
+                        mergedAdvanced.append(adv)
+                    }
                 }
+                let combinedText = mergedAdvanced.joined(separator: "\n")
+                _ = try? webExt.buildFilterEngine(rules: combinedText)
             }
-            let combinedText = mergedAdvanced.joined(separator: "\n")
-            _ = try? webExt.buildFilterEngine(rules: combinedText)
         }
 
         cacheLock.lock()
@@ -585,13 +677,13 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
     func pruneStaleRuleLists(keeping metadata: AdBlockMetadata, completion: (() -> Void)? = nil) {
         var validIDs = Set(AdBlockBucket.allCases.map { metadata.ruleListIdentifier(for: $0) })
         for (storageKey, hash) in metadata.maskHashes {
-            validIDs.insert("com.vellumbrowser.adblock.v\(AdBlockMetadata.currentCompilerVersion).\(storageKey).\(hash)")
+            validIDs.insert("com.linobrowser.adblock.v\(AdBlockMetadata.currentCompilerVersion).\(storageKey).\(hash)")
         }
         let store = ruleListStore
         DispatchQueue.main.async {
             store.getAvailableContentRuleListIdentifiers { identifiers in
                 let stale = (identifiers ?? []).filter {
-                    $0.hasPrefix("com.vellumbrowser.adblock.") && !validIDs.contains($0)
+                    $0.hasPrefix("com.linobrowser.adblock.") && !validIDs.contains($0)
                 }
                 guard !stale.isEmpty else {
                     completion?()

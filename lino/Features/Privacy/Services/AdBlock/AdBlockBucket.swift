@@ -193,11 +193,11 @@ struct AdBlockMetadata: Codable, Equatable {
 
     func ruleListIdentifier(for bucket: AdBlockBucket) -> String {
         let hash = bucketHashes[bucket.rawValue] ?? "baseline"
-        return "com.vellumbrowser.adblock.v\(Self.currentCompilerVersion).\(bucket.rawValue).\(hash)"
+        return "com.linobrowser.adblock.v\(Self.currentCompilerVersion).\(bucket.rawValue).\(hash)"
     }
 
     func ruleListIdentifier(forMask mask: AdBlockCategoryMask) -> String {
         let hash = maskHashes[mask.storageKey] ?? "baseline"
-        return "com.vellumbrowser.adblock.v\(Self.currentCompilerVersion).\(mask.storageKey).\(hash)"
+        return "com.linobrowser.adblock.v\(Self.currentCompilerVersion).\(mask.storageKey).\(hash)"
     }
 }

@@ -59,25 +59,28 @@ class TabManager: ObservableObject {
 
     private var cleanupTimer: Timer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var lastWarningMemoryPressureAt: Date?
     private var deferredSaveWorkItem: DispatchWorkItem?
     private var cachedContainers: [TabContainer]?
     private var recentlyClosedTabs: [ClosedTabSnapshot] = []
     private let maxRecentlyClosedTabs = 5
     private nonisolated static let physicalMemoryGB: UInt64 = ProcessInfo.processInfo.physicalMemory / (1024 * 1024 * 1024)
     nonisolated static let defaultMaxLiveWebViews: Int = {
-        if physicalMemoryGB <= 8 { return 5 }
-        if physicalMemoryGB <= 16 { return 7 }
-        return 8
+        if physicalMemoryGB <= 8 { return 8 }
+        if physicalMemoryGB <= 16 { return 14 }
+        if physicalMemoryGB <= 32 { return 20 }
+        return 28
     }()
     nonisolated static let defaultMaxLivePinnedOrFavWebViews: Int = {
-        if physicalMemoryGB <= 8 { return 4 }
-        if physicalMemoryGB <= 16 { return 6 }
-        return 8
+        if physicalMemoryGB <= 8 { return 6 }
+        if physicalMemoryGB <= 16 { return 10 }
+        if physicalMemoryGB <= 32 { return 16 }
+        return 24
     }()
     nonisolated static let defaultPinnedFavIdleTimeout: TimeInterval = {
-        if physicalMemoryGB <= 8 { return 15 * 60 }
-        if physicalMemoryGB <= 16 { return 20 * 60 }
-        return 30 * 60
+        if physicalMemoryGB <= 8 { return 30 * 60 }
+        if physicalMemoryGB <= 16 { return 60 * 60 }
+        return 120 * 60
     }()
 
     init(
@@ -315,6 +318,7 @@ class TabManager: ObservableObject {
 
         let now = Date()
         let previousTab = activeTab
+        previousTab?.lastAccessedAt = now
         activeContainer = container
         container.lastAccessedAt = now
 
@@ -698,6 +702,7 @@ class TabManager: ObservableObject {
         }
 
         let now = Date()
+        previousTab?.lastAccessedAt = now
         // Activate the tab
         activeTab?.maybeIsActive = false
         activeTab = tab
@@ -736,6 +741,9 @@ class TabManager: ObservableObject {
     }
 
     func teardownAllLiveWebViews() {
+        deferredSaveWorkItem?.cancel()
+        deferredSaveWorkItem = nil
+        try? modelContext.save()
         for container in fetchContainers() {
             for tab in container.tabs where tab.browserPage != nil {
                 mediaController.removeSession(for: tab.id)
@@ -754,17 +762,18 @@ class TabManager: ObservableObject {
         return DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
     }
 
-    /// Evicts least-recently-accessed background WebViews using a tiered budget:
-    /// - `.normal` tabs are capped at `maxLiveCount` (default 8).
-    /// - `.pinned` / `.fav` tabs have an independent higher tier (`maxLivePinnedOrFavCount`, default 8)
-    ///   and are only hibernated once idle beyond `pinnedFavIdleTimeout` (or under memory pressure).
-    /// Active, media-playing, and agent-protected tabs are always exempt.
+    /// Evicts least-recently-accessed background WebViews using a tiered budget while honoring
+    /// `tabAliveTimeout` ("Never" skips routine eviction) and protecting recently used tabs.
     func enforceLiveWebViewBudget(
         maxLiveCount: Int = TabManager.defaultMaxLiveWebViews,
         maxLivePinnedOrFavCount: Int = TabManager.defaultMaxLivePinnedOrFavWebViews,
         pinnedFavIdleTimeout: TimeInterval = TabManager.defaultPinnedFavIdleTimeout,
+        respectAliveTimeout: Bool = true,
+        allowEvictingRecentTabs: Bool = false,
         containers: [TabContainer]? = nil
     ) {
+        let configuredTimeout = SettingsStore.shared.tabAliveTimeout
+        let isNeverTimeout = configuredTimeout >= 365 * 24 * 60 * 60
         let allContainers = containers ?? cachedContainers ?? fetchContainers()
         let now = Date()
         var liveNormalTabs: [Tab] = []
@@ -804,10 +813,20 @@ class TabManager: ObservableObject {
             }
         }
 
+        if respectAliveTimeout && isNeverTimeout {
+            return
+        }
+
         let allowedNormalBackground = max(0, maxLiveCount - activeCount)
         if liveNormalTabs.count > allowedNormalBackground {
             let excess = liveNormalTabs.count - allowedNormalBackground
-            let oldestFirst = liveNormalTabs.sorted {
+            let graceWindow = min(configuredTimeout, 15 * 60)
+            let eligibleNormalTabs = allowEvictingRecentTabs
+                ? liveNormalTabs
+                : liveNormalTabs.filter { tab in
+                    now.timeIntervalSince(tab.lastAccessedAt ?? .distantPast) >= graceWindow
+                }
+            let oldestFirst = eligibleNormalTabs.sorted {
                 ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast)
             }
             for tab in oldestFirst.prefix(excess) {
@@ -815,12 +834,15 @@ class TabManager: ObservableObject {
             }
         }
 
+        let effectivePinnedIdleTimeout = respectAliveTimeout
+            ? max(pinnedFavIdleTimeout, min(configuredTimeout, 120 * 60))
+            : pinnedFavIdleTimeout
         if livePinnedFavTabs.count > maxLivePinnedOrFavCount {
             let idleCandidates = livePinnedFavTabs
                 .filter { tab in
-                    guard pinnedFavIdleTimeout > 0 else { return true }
+                    guard effectivePinnedIdleTimeout > 0 else { return true }
                     let idle = now.timeIntervalSince(tab.lastAccessedAt ?? .distantPast)
-                    return idle >= pinnedFavIdleTimeout
+                    return idle >= effectivePinnedIdleTimeout
                 }
                 .sorted {
                     ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast)
@@ -926,16 +948,27 @@ class TabManager: ObservableObject {
             let allContainers = self.fetchContainers()
             if event.contains(.critical) {
                 self.enforceLiveWebViewBudget(
-                    maxLiveCount: 1,
-                    maxLivePinnedOrFavCount: 2,
+                    maxLiveCount: 2,
+                    maxLivePinnedOrFavCount: 4,
                     pinnedFavIdleTimeout: 0,
+                    respectAliveTimeout: false,
+                    allowEvictingRecentTabs: true,
                     containers: allContainers
                 )
             } else if event.contains(.warning) {
+                let now = Date()
+                if let lastWarning = self.lastWarningMemoryPressureAt,
+                   now.timeIntervalSince(lastWarning) < 60
+                {
+                    return
+                }
+                self.lastWarningMemoryPressureAt = now
                 self.enforceLiveWebViewBudget(
-                    maxLiveCount: 4,
-                    maxLivePinnedOrFavCount: 6,
-                    pinnedFavIdleTimeout: 15 * 60,
+                    maxLiveCount: max(6, Self.defaultMaxLiveWebViews / 2),
+                    maxLivePinnedOrFavCount: max(6, Self.defaultMaxLivePinnedOrFavWebViews / 2),
+                    pinnedFavIdleTimeout: 30 * 60,
+                    respectAliveTimeout: false,
+                    allowEvictingRecentTabs: false,
                     containers: allContainers
                 )
             }
@@ -1054,10 +1087,17 @@ class TabManager: ObservableObject {
 
     func refreshAllPrivacySettings(reloadTabs: Bool = false) {
         guard let allContainers = try? modelContext.fetch(FetchDescriptor<TabContainer>()) else { return }
-        for container in allContainers {
-            let loadedTabs = container.tabs.filter(\.isWebViewReady)
+        let loadedTabs = allContainers.flatMap { $0.tabs.filter(\.isWebViewReady) }
+        guard !loadedTabs.isEmpty else { return }
+        if loadedTabs.count == 1 {
+            loadedTabs[0].refreshBrowserPageForPrivacySettings(reloadAfterApplying: reloadTabs)
+            return
+        }
+        Task { @MainActor in
             for tab in loadedTabs {
+                guard tab.isWebViewReady else { continue }
                 tab.refreshBrowserPageForPrivacySettings(reloadAfterApplying: reloadTabs)
+                await Task.yield()
             }
         }
     }
@@ -1115,28 +1155,13 @@ private extension TabManager {
         }
     }
 
-    /// Deletes history in chunks so huge Spaces (thousands of visits) don't freeze the UI.
+    /// Deletes history off-main-actor in chunks so huge Spaces don't freeze the UI.
     private func deleteHistoryInBatches(for containerId: UUID, batchSize: Int = 400) async {
-        while !Task.isCancelled {
-            var descriptor = FetchDescriptor<History>(
-                predicate: #Predicate { $0.container?.id == containerId }
-            )
-            descriptor.fetchLimit = batchSize
-
-            let batch: [History]
-            do {
-                batch = try modelContext.fetch(descriptor)
-            } catch {
-                return
-            }
-            guard !batch.isEmpty else { return }
-
-            for history in batch {
-                modelContext.delete(history)
-            }
-            try? modelContext.save()
-            await Task.yield()
-        }
+        _ = await HistoryManager.clearHistory(
+            for: containerId,
+            modelContainer: modelContainer,
+            batchSize: batchSize
+        )
     }
 
     func activateFallbackContainerIfNeeded(afterDeletingActiveContainer wasActiveContainer: Bool) {
@@ -1150,8 +1175,9 @@ private extension TabManager {
     }
 
     func fetchHistory(for containerId: UUID) -> [History] {
+        let targetID: UUID? = containerId
         let descriptor = FetchDescriptor<History>(
-            predicate: #Predicate { $0.container?.id == containerId }
+            predicate: #Predicate { $0.containerID == targetID || $0.container?.id == containerId }
         )
 
         do {

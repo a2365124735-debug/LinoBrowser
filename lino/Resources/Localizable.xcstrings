@@ -81,6 +81,38 @@
         }
       }
     },
+    "%lld Space(s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Space(s)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个 Space"
+          }
+        }
+      }
+    },
+    "%lld bookmarks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld bookmarks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 书签"
+          }
+        }
+      }
+    },
     "%lld bookmarks found": {
       "localizations": {
         "en": {
@@ -93,6 +125,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "发现 %lld 个书签"
+          }
+        }
+      }
+    },
+    "%lld bookmarks · %lld history": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld bookmarks · %lld history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 书签 · %lld 历史"
           }
         }
       }
@@ -125,6 +173,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已转换 %lld 条，已跳过 %lld 条"
+          }
+        }
+      }
+    },
+    "%lld history": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 历史"
+          }
+        }
+      }
+    },
+    "%lld history found": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld history found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现 %lld 条历史"
           }
         }
       }
@@ -578,6 +658,22 @@
         }
       }
     },
+    "Actual Size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实际大小"
+          }
+        }
+      }
+    },
     "Ad Blocking": {
       "localizations": {
         "en": {
@@ -792,6 +888,22 @@
         }
       }
     },
+    "Add to Favorites": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Favorites"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加到收藏"
+          }
+        }
+      }
+    },
     "Added %@": {
       "localizations": {
         "en": {
@@ -937,6 +1049,22 @@
         }
       }
     },
+    "Alert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示"
+          }
+        }
+      }
+    },
     "Aliases:": {
       "localizations": {
         "en": {
@@ -969,6 +1097,22 @@
         }
       }
     },
+    "All tabs and history in this space will be permanently removed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All tabs and history in this space will be permanently removed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Space 中的所有标签页与历史记录将被永久删除。"
+          }
+        }
+      }
+    },
     "All tabs in this space will be permanently removed.": {
       "localizations": {
         "en": {
@@ -981,6 +1125,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "此空间中的所有标签页将被永久移除。"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许"
+          }
+        }
+      }
+    },
+    "Allow %@ to use your camera and microphone?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow %@ to use your camera and microphone?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许 %@ 使用你的摄像头和麦克风吗？"
           }
         }
       }
@@ -1259,6 +1435,22 @@
         }
       }
     },
+    "Authentication Required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication Required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要身份验证"
+          }
+        }
+      }
+    },
     "Authorize": {
       "localizations": {
         "en": {
@@ -1399,6 +1591,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "后退"
+          }
+        }
+      }
+    },
+    "Back to video tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to video tab"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回视频标签页"
           }
         }
       }
@@ -1549,6 +1757,22 @@
         }
       }
     },
+    "Bring bookmarks, history, and Spaces from other browsers into Lino": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring bookmarks, history, and Spaces from other browsers into Lino"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他浏览器导入书签、历史记录与空间到 Lino"
+          }
+        }
+      }
+    },
     "Bring your bookmarks & spaces": {
       "localizations": {
         "en": {
@@ -1625,6 +1849,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "内置规则列表"
+          }
+        }
+      }
+    },
+    "Built-in AdBlock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in AdBlock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置广告拦截"
           }
         }
       }
@@ -1902,6 +2142,38 @@
         }
       }
     },
+    "Chinese Simplified (zh-CN)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese Simplified (zh-CN)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文 (zh-CN)"
+          }
+        }
+      }
+    },
+    "Chinese Traditional (zh-TW)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chinese Traditional (zh-TW)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁体中文 (zh-TW)"
+          }
+        }
+      }
+    },
     "Chinese regional filters": {
       "extractionState": "manual",
       "localizations": {
@@ -1919,6 +2191,22 @@
         }
       }
     },
+    "Choose Safari's Bookmarks.plist (History.db is imported automatically when readable).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Safari's Bookmarks.plist (History.db is imported automatically when readable)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择 Safari 的 Bookmarks.plist（可读时会自动导入 History.db）。"
+          }
+        }
+      }
+    },
     "Choose Safari's Bookmarks.plist or an exported HTML bookmarks file.": {
       "localizations": {
         "en": {
@@ -1931,6 +2219,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请选择 Safari 的 Bookmarks.plist 或导出的 HTML 书签文件。"
+          }
+        }
+      }
+    },
+    "Choose a Lino Touch ID passkey or use a phone QR code / USB security key.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Lino Touch ID passkey or use a phone QR code / USB security key."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择 Lino 触控 ID 通行密钥，或使用手机二维码 / USB 安全密钥。"
           }
         }
       }
@@ -2367,6 +2671,22 @@
         }
       }
     },
+    "Connection failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接失败"
+          }
+        }
+      }
+    },
     "Content blocker paused": {
       "localizations": {
         "en": {
@@ -2623,6 +2943,22 @@
         }
       }
     },
+    "Copy Path": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制路径"
+          }
+        }
+      }
+    },
     "Copy Prompt": {
       "localizations": {
         "en": {
@@ -2763,6 +3099,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷贝用户名"
+          }
+        }
+      }
+    },
+    "Create Passkey for %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Passkey for %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 %@ 创建通行密钥"
           }
         }
       }
@@ -3184,6 +3536,22 @@
         }
       }
     },
+    "Deny": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deny"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝"
+          }
+        }
+      }
+    },
     "Designed for focus and speed": {
       "localizations": {
         "en": {
@@ -3212,6 +3580,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入目标"
+          }
+        }
+      }
+    },
+    "Developer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者"
+          }
+        }
+      }
+    },
+    "Developer Tools": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer Tools"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者工具"
           }
         }
       }
@@ -3441,6 +3841,22 @@
         }
       }
     },
+    "Drag to resize": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to resize"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动调整大小"
+          }
+        }
+      }
+    },
     "Drop here to pin a tab": {
       "localizations": {
         "en": {
@@ -3617,6 +4033,22 @@
         }
       }
     },
+    "Enable Web Inspector (Developer Tools)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Web Inspector (Developer Tools)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用网页检查器（开发者工具）"
+          }
+        }
+      }
+    },
     "Enable independent environment & proxy": {
       "localizations": {
         "en": {
@@ -3661,6 +4093,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已开启"
+          }
+        }
+      }
+    },
+    "English (UK)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English (UK)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语（英国）"
+          }
+        }
+      }
+    },
+    "English (US)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English (US)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语（美国）"
           }
         }
       }
@@ -4066,6 +4530,22 @@
         }
       }
     },
+    "Finishing setup...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finishing setup..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成设置…"
+          }
+        }
+      }
+    },
     "Focus Address Bar": {
       "localizations": {
         "en": {
@@ -4398,6 +4878,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏工具栏"
+          }
+        }
+      }
+    },
+    "Hide media player": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide media player"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏媒体播放器"
           }
         }
       }
@@ -4756,6 +5252,38 @@
         }
       }
     },
+    "Import starts when you continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import starts when you continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击「继续」后开始导入"
+          }
+        }
+      }
+    },
+    "Import your browser data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import your browser data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入浏览器数据"
+          }
+        }
+      }
+    },
     "Imported": {
       "localizations": {
         "en": {
@@ -4768,6 +5296,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "已导入"
+          }
+        }
+      }
+    },
+    "Imported %lld bookmarks · %lld history": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld bookmarks · %lld history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %lld 书签 · %lld 历史"
+          }
+        }
+      }
+    },
+    "Imported %lld history items": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld history items"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %lld 条历史"
           }
         }
       }
@@ -4820,6 +5380,54 @@
         }
       }
     },
+    "Importing browser data...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing browser data..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入浏览器数据…"
+          }
+        }
+      }
+    },
+    "Importing into Spaces...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing into Spaces..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在写入 Spaces…"
+          }
+        }
+      }
+    },
+    "Importing your data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing your data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入数据"
+          }
+        }
+      }
+    },
     "Importing...": {
       "localizations": {
         "en": {
@@ -4832,6 +5440,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在导入…"
+          }
+        }
+      }
+    },
+    "Indexing %lld history items...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indexing %lld history items..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在索引 %lld 条历史…"
+          }
+        }
+      }
+    },
+    "Indexing history...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indexing history..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在索引历史…"
+          }
+        }
+      }
+    },
+    "Initialization": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initialization"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始化"
+          }
+        }
+      }
+    },
+    "Initializing Lino": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initializing Lino"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在初始化 Lino"
+          }
+        }
+      }
+    },
+    "Initializing your Spaces...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initializing your Spaces..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在初始化 Spaces…"
+          }
+        }
+      }
+    },
+    "Initializing...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Initializing..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在初始化…"
           }
         }
       }
@@ -4864,6 +5568,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "将 lino-agent 软链安装到 ~/.local/bin/lino-agent，供 Claude Code、Codex、OpenClaw 等调用。"
+          }
+        }
+      }
+    },
+    "Interrupted by previous session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrupted by previous session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次会话意外中断"
           }
         }
       }
@@ -4948,6 +5668,22 @@
         }
       }
     },
+    "Isolated Spaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated Spaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立空间隔离"
+          }
+        }
+      }
+    },
     "Isolated Spaces with independent sessions": {
       "localizations": {
         "en": {
@@ -4996,6 +5732,22 @@
         }
       }
     },
+    "Japanese (ja-JP)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Japanese (ja-JP)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日语 (ja-JP)"
+          }
+        }
+      }
+    },
     "Jump to any tab, search engine, or AI assistant in a single keystroke.": {
       "localizations": {
         "en": {
@@ -5040,6 +5792,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "键盘快捷键与命令映射。"
+          }
+        }
+      }
+    },
+    "Korean (ko-KR)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korean (ko-KR)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "韩语 (ko-KR)"
           }
         }
       }
@@ -5764,6 +6532,22 @@
         }
       }
     },
+    "Native WebKit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native WebKit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 WebKit"
+          }
+        }
+      }
+    },
     "Native WebKit content rules run locally without extensions": {
       "localizations": {
         "en": {
@@ -6164,6 +6948,22 @@
         }
       }
     },
+    "No data found": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No data found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到可导入数据"
+          }
+        }
+      }
+    },
     "No downloads yet": {
       "localizations": {
         "en": {
@@ -6192,6 +6992,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无已有 Space"
+          }
+        }
+      }
+    },
+    "No importable data found in %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No importable data found in %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 中未找到可导入的数据。"
+          }
+        }
+      }
+    },
+    "No importable data was found in the selected browsers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No importable data was found in the selected browsers."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选浏览器中未找到可导入的数据。"
           }
         }
       }
@@ -6693,6 +7525,38 @@
         }
       }
     },
+    "Organizing %lld bookmarks...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizing %lld bookmarks..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在整理 %lld 个书签…"
+          }
+        }
+      }
+    },
+    "Organizing bookmarks...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizing bookmarks..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在整理书签…"
+          }
+        }
+      }
+    },
     "Page Not Found": {
       "localizations": {
         "en": {
@@ -6999,6 +7863,22 @@
         }
       }
     },
+    "Phone QR / Security Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phone QR / Security Key"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机二维码 / 安全密钥"
+          }
+        }
+      }
+    },
     "Pick a primary search engine. You can always invoke any engine with its shortcut alias.": {
       "localizations": {
         "en": {
@@ -7159,6 +8039,38 @@
         }
       }
     },
+    "Preparing %lld Space(s)...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing %lld Space(s)..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备 %lld 个 Space…"
+          }
+        }
+      }
+    },
+    "Preparing Spaces...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Spaces..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备 Spaces…"
+          }
+        }
+      }
+    },
     "Prevent WebRTC IP leak": {
       "localizations": {
         "en": {
@@ -7303,6 +8215,22 @@
         }
       }
     },
+    "Prompt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入提示"
+          }
+        }
+      }
+    },
     "Prompt to save passwords": {
       "localizations": {
         "en": {
@@ -7429,6 +8357,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出 Lino？"
+          }
+        }
+      }
+    },
+    "Reading browser data...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading browser data..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取浏览器数据…"
           }
         }
       }
@@ -7621,6 +8565,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新加载页面"
+          }
+        }
+      }
+    },
+    "Remember this decision for this site": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remember this decision for this site"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为此网站记住此决定"
           }
         }
       }
@@ -7845,6 +8805,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复默认"
+          }
+        }
+      }
+    },
+    "Restore to sidebar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore to sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复到侧边栏"
           }
         }
       }
@@ -8090,6 +9066,22 @@
         }
       }
     },
+    "Save a local Touch ID passkey in Lino, or continue with a phone QR code or USB security key.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save a local Touch ID passkey in Lino, or continue with a phone QR code or USB security key."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Lino 中保存本地触控 ID 通行密钥，或改用手机二维码 / USB 安全密钥继续。"
+          }
+        }
+      }
+    },
     "Save or update password for this site": {
       "localizations": {
         "en": {
@@ -8230,6 +9222,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已保存: %@"
+          }
+        }
+      }
+    },
+    "Scanning browsers...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning browsers..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在扫描浏览器…"
           }
         }
       }
@@ -8426,6 +9434,22 @@
         }
       }
     },
+    "Select Safari Data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Safari Data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择 Safari 数据"
+          }
+        }
+      }
+    },
     "Select a browser on the left to preview how your Spaces will be organized": {
       "localizations": {
         "en": {
@@ -8438,6 +9462,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "在左侧选择浏览器，实时预览 Space 的组织方式"
+          }
+        }
+      }
+    },
+    "Select a browser to import automatically": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a browser to import automatically"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择浏览器后将自动导入"
           }
         }
       }
@@ -8486,6 +9526,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "从其他浏览器导入书签、历史记录与空间到 Lino"
+          }
+        }
+      }
+    },
+    "Select browsers, then continue to import": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select browsers, then continue to import"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择浏览器后，点击继续开始导入"
           }
         }
       }
@@ -8854,6 +9910,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "侧边栏效果预览"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录"
+          }
+        }
+      }
+    },
+    "Sign in as %@ with Touch ID, or use another device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in as %@ with Touch ID, or use another device."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用触控 ID 以 %@ 身份登录，或改用其他设备。"
+          }
+        }
+      }
+    },
+    "Sign in to %@ with Passkey": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to %@ with Passkey"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用通行密钥登录 %@"
           }
         }
       }
@@ -9238,6 +10342,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "跟随系统"
+          }
+        }
+      }
+    },
+    "System Default": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统默认"
           }
         }
       }
@@ -9686,6 +10806,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "此页面使用不安全的 http:// 连接。"
+          }
+        }
+      }
+    },
+    "This website": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This website"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此网站"
           }
         }
       }
@@ -10332,6 +11468,38 @@
         }
       }
     },
+    "Use Touch ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Touch ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用触控 ID"
+          }
+        }
+      }
+    },
+    "Use Touch ID (Lino)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Touch ID (Lino)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用触控 ID（Lino）"
+          }
+        }
+      }
+    },
     "Use Touch ID or your Mac password to unlock your saved passwords.": {
       "localizations": {
         "en": {
@@ -10556,6 +11724,22 @@
         }
       }
     },
+    "You can change site permissions anytime in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can change site permissions anytime in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你可以随时在「设置」中更改网站权限。"
+          }
+        }
+      }
+    },
     "You can switch your display language anytime in Settings": {
       "localizations": {
         "en": {
@@ -10764,54 +11948,6 @@
         }
       }
     },
-    "Built-in AdBlock": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Built-in AdBlock"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内置广告拦截"
-          }
-        }
-      }
-    },
-    "Isolated Spaces": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isolated Spaces"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "独立空间隔离"
-          }
-        }
-      }
-    },
-    "Native WebKit": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Native WebKit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原生 WebKit"
-          }
-        }
-      }
-    },
     "welcome to": {
       "localizations": {
         "en": {
@@ -10824,550 +11960,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "欢迎来到"
-          }
-        }
-      }
-    },
-    "Import your browser data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import your browser data"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入浏览器数据"
-          }
-        }
-      }
-    },
-    "Bring bookmarks, history, and Spaces from other browsers into Lino": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bring bookmarks, history, and Spaces from other browsers into Lino"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从其他浏览器导入书签、历史记录与空间到 Lino"
-          }
-        }
-      }
-    },
-    "%lld bookmarks · %lld history": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld bookmarks · %lld history"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 书签 · %lld 历史"
-          }
-        }
-      }
-    },
-    "%lld history found": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld history found"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "发现 %lld 条历史"
-          }
-        }
-      }
-    },
-    "No data found": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No data found"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未找到可导入数据"
-          }
-        }
-      }
-    },
-    "Imported %lld bookmarks · %lld history": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported %lld bookmarks · %lld history"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入 %lld 书签 · %lld 历史"
-          }
-        }
-      }
-    },
-    "Imported %lld history items": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported %lld history items"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入 %lld 条历史"
-          }
-        }
-      }
-    },
-    "No importable data was found in the selected browsers.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No importable data was found in the selected browsers."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所选浏览器中未找到可导入的数据。"
-          }
-        }
-      }
-    },
-    "No importable data found in %@.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No importable data found in %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 %@ 中未找到可导入的数据。"
-          }
-        }
-      }
-    },
-    "Select Safari Data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select Safari Data"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择 Safari 数据"
-          }
-        }
-      }
-    },
-    "Choose Safari's Bookmarks.plist (History.db is imported automatically when readable).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Safari's Bookmarks.plist (History.db is imported automatically when readable)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请选择 Safari 的 Bookmarks.plist（可读时会自动导入 History.db）。"
-          }
-        }
-      }
-    },
-    "Scanning browsers...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scanning browsers..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在扫描浏览器…"
-          }
-        }
-      }
-    },
-    "Reading browser data...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading browser data..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在读取浏览器数据…"
-          }
-        }
-      }
-    },
-    "Importing into Spaces...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Importing into Spaces..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在写入 Spaces…"
-          }
-        }
-      }
-    },
-    "Select a browser to import automatically": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select a browser to import automatically"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择浏览器后将自动导入"
-          }
-        }
-      }
-    },
-    "All tabs and history in this space will be permanently removed.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All tabs and history in this space will be permanently removed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此 Space 中的所有标签页与历史记录将被永久删除。"
-          }
-        }
-      }
-    },
-    "Importing your data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Importing your data"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在导入数据"
-          }
-        }
-      }
-    },
-    "Initializing Lino": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initializing Lino"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在初始化 Lino"
-          }
-        }
-      }
-    },
-    "Importing browser data...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Importing browser data..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在导入浏览器数据…"
-          }
-        }
-      }
-    },
-    "Initializing your Spaces...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initializing your Spaces..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在初始化 Spaces…"
-          }
-        }
-      }
-    },
-    "Initialization": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initialization"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "初始化"
-          }
-        }
-      }
-    },
-    "Import starts when you continue": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import starts when you continue"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点击「继续」后开始导入"
-          }
-        }
-      }
-    },
-    "Select browsers, then continue to import": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select browsers, then continue to import"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择浏览器后，点击继续开始导入"
-          }
-        }
-      }
-    },
-    "Initializing...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Initializing..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在初始化…"
-          }
-        }
-      }
-    },
-    "Preparing %lld Space(s)...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing %lld Space(s)..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在准备 %lld 个 Space…"
-          }
-        }
-      }
-    },
-    "Preparing Spaces...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparing Spaces..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在准备 Spaces…"
-          }
-        }
-      }
-    },
-    "Organizing %lld bookmarks...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizing %lld bookmarks..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在整理 %lld 个书签…"
-          }
-        }
-      }
-    },
-    "Organizing bookmarks...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizing bookmarks..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在整理书签…"
-          }
-        }
-      }
-    },
-    "Indexing %lld history items...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indexing %lld history items..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在索引 %lld 条历史…"
-          }
-        }
-      }
-    },
-    "Indexing history...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indexing history..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在索引历史…"
-          }
-        }
-      }
-    },
-    "Finishing setup...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finishing setup..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在完成设置…"
-          }
-        }
-      }
-    },
-    "%lld Space(s)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Space(s)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个 Space"
-          }
-        }
-      }
-    },
-    "%lld bookmarks": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld bookmarks"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 书签"
-          }
-        }
-      }
-    },
-    "%lld history": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld history"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 历史"
           }
         }
       }

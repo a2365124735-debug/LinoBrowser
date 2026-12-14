@@ -10,36 +10,50 @@
 </div>
 <br/>
 <p align="center">
+  <a href="https://github.com/the-lino/LinoBrowser/releases/latest"><img src="https://badgen.net/badge/Release/v1.0.0/brightgreen" alt="Release v1.0.0"></a>
   <a href="https://www.apple.com/macos/"><img src="https://badgen.net/badge/macOS/15+/blue" alt="macOS 15+"></a>
-  <a href="https://developer.apple.com/xcode/"><img src="https://badgen.net/badge/Xcode/15+/blue" alt="Xcode 15+"></a>
+  <a href="https://developer.apple.com/xcode/"><img src="https://badgen.net/badge/Xcode/26+/blue" alt="Xcode 26+"></a>
   <a href="https://swift.org"><img src="https://badgen.net/badge/Swift/5.9/orange" alt="Swift 5.9"></a>
-  <a href="https://brew.sh"><img src="https://badgen.net/badge/Homebrew/used/yellow" alt="Homebrew"></a>
   <a href="LICENSE"><img src="https://badgen.net/badge/License/GPL-3.0/green" alt="GPL-3.0"></a>
 </p>
-
-> [!NOTE]
-> Lino is still in active development and is not ready for daily use yet.
 
 ## Overview
 
 Lino Browser is a macOS browser built with SwiftUI, AppKit, and WebKit. The project aims for a native, low-friction browsing experience without layering on unnecessary product surface area.
 
+- Download: [Latest Release (DMG)](https://github.com/the-lino/LinoBrowser/releases/latest)
 - Repository: [the-lino/LinoBrowser](https://github.com/the-lino/LinoBrowser)
 - Organization: [the-lino](https://github.com/the-lino)
-- Current version: `0.2.14`
+- Current version: `1.0.0`
 - Platform: macOS 15 or later, Apple Silicon
+
+## Download & Installation
+
+1. Download the latest `Lino-Browser-x.y.z.dmg` from [GitHub Releases](https://github.com/the-lino/LinoBrowser/releases/latest).
+2. Open the DMG and drag **Lino.app** into **Applications**.
+3. **First launch (Gatekeeper):** Because release builds are ad-hoc signed (not Apple notarized), macOS may block the first launch. Use any of these one-time methods:
+   - Double-click **`打开 Lino · Open Lino.command`** inside the DMG's `打不开？ Can't open?` folder, or
+   - Open **System Settings → Privacy & Security** and click **Open Anyway**, or
+   - Run in Terminal:
+     ```bash
+     xattr -dr com.apple.quarantine "/Applications/Lino.app"
+     open "/Applications/Lino.app"
+     ```
+4. Subsequent updates are delivered in-app via Sparkle 2 (EdDSA-verified delta updates) and do not trigger Gatekeeper again.
 
 ## Highlights
 
-- Native macOS UI
-- WebKit-based browsing
-- Space isolation and sidebar tabs
-- Built-in content blocking and privacy protections
-- Search engine customization
-- URL suggestions and quick launcher
+- Native macOS UI (SwiftUI + AppKit) and WebKit-based browsing
+- Space isolation with sidebar tabs, favorites, and pinned tabs
+- Per-Space proxy / tunnel routing powered by embedded `sing-box` (Shadowsocks, VMess, VLESS, Trojan, Hysteria2, HTTP/SOCKS5)
+- Per-Space browser environment & fingerprint isolation (device presets, timezone, language, font isolation, WebRTC IP leak protection)
+- Built-in ad blocking & privacy protections (AdGuard / EasyList filters, scriptlets, cosmetic rules)
+- Built-in AI agent interface (`lino-agent` CLI & stdio MCP bridge)
+- Search engine customization, URL suggestions, and quick launcher
 - Bookmark, history, and browser data import
-- Downloads, find in page, passwords, and autofill
-- Media playback and Picture in Picture
+- Downloads, find in page, Touch ID passkeys, passwords, and autofill
+- Media playback, floating player, and Picture in Picture
+- In-app Sparkle 2 EdDSA-verified delta auto-updates
 
 ## Quick Start
 
@@ -50,7 +64,7 @@ cd LinoBrowser
 open Lino.xcodeproj
 ```
 
-The setup script installs required tooling, installs git hooks, and regenerates the Xcode project.
+The setup script installs required tooling via Homebrew and regenerates the Xcode project.
 
 ## Development
 
@@ -59,7 +73,8 @@ The setup script installs required tooling, installs git hooks, and regenerates 
 - Regenerate the project after config changes with `xcodegen`
 - Debug builds can be produced with `./scripts/xcbuild-debug.sh`
 - Run tests in Xcode with `Product > Test` or via `xcodebuild test -scheme lino -destination "platform=macOS"`
-- Release packaging uses `./scripts/build.sh` and requires local signing credentials from `.env`. See `.env.example`.
+- Unsigned (ad-hoc) releases with Sparkle 2 delta auto-updates run via GitHub Actions (`.github/workflows/release.yml`) and `./scripts/build-unsigned.sh`. See [docs/release-and-auto-update.md](docs/release-and-auto-update.md).
+- Developer ID signed & notarized packaging uses `./scripts/build.sh` and requires local signing credentials from `.env`. See `.env.example`.
 
 ## License
 

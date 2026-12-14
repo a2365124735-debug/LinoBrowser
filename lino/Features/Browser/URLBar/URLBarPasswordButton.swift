@@ -7,13 +7,12 @@ struct URLBarPasswordButton: View {
     @ObservedObject var tab: Tab
     let foregroundColor: Color
 
-    @ObservedObject private var settings = SettingsStore.shared
-
+    @State private var passwordsEnabled = SettingsStore.shared.passwordsEnabled
     @State private var isHovering = false
     @State private var isPopoverPresented = false
 
     private var shouldShowButton: Bool {
-        settings.passwordsEnabled && !tab.isPrivate && tab.pendingPasswordSave != nil
+        passwordsEnabled && !tab.isPrivate && tab.pendingPasswordSave != nil
     }
 
     private var cornerRadius: CGFloat {
@@ -25,7 +24,8 @@ struct URLBarPasswordButton: View {
     }
 
     var body: some View {
-        if shouldShowButton {
+        Group {
+            if shouldShowButton {
             Button {
                 isPopoverPresented.toggle()
             } label: {
@@ -35,7 +35,7 @@ struct URLBarPasswordButton: View {
                         .foregroundColor(Color.accentColor)
                         .frame(width: 30, height: 30)
                         .background(
-                            ConditionallyConcentricRectangle(cornerRadius: cornerRadius)
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                                 .fill(Color.accentColor.opacity(isHovering || isPopoverPresented ? 0.16 : 0.1))
                         )
 
@@ -71,7 +71,11 @@ struct URLBarPasswordButton: View {
                     tab.isPasswordSavePopoverPresented = presented
                 }
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
+        }
+        .onReceive(SettingsStore.shared.$passwordsEnabled.removeDuplicates()) { enabled in
+            passwordsEnabled = enabled
         }
     }
 }

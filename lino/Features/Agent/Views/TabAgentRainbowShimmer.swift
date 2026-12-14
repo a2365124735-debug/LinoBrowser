@@ -11,11 +11,11 @@ struct TabAgentRainbowShimmer: View {
     let cornerRadius: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var agentTracker = AgentActivityTracker.shared
-    @ObservedObject private var settings = SettingsStore.shared
+    @State private var isTabActive = false
+    @State private var isInterfaceEnabled = SettingsStore.shared.agentInterfaceEnabled
 
     private var isActive: Bool {
-        settings.agentInterfaceEnabled && agentTracker.isTabActive(tabID)
+        isInterfaceEnabled && isTabActive
     }
 
     private var surfaceOpacity: Float {
@@ -45,6 +45,23 @@ struct TabAgentRainbowShimmer: View {
             }
         }
         .allowsHitTesting(false)
+        .onAppear {
+            isTabActive = AgentActivityTracker.shared.isTabActive(tabID)
+            isInterfaceEnabled = SettingsStore.shared.agentInterfaceEnabled
+        }
+        .onReceive(
+            AgentActivityTracker.shared.$activeTabIDs
+                .map { $0.contains(tabID) }
+                .removeDuplicates()
+        ) { active in
+            isTabActive = active
+        }
+        .onReceive(
+            SettingsStore.shared.$agentInterfaceEnabled
+                .removeDuplicates()
+        ) { enabled in
+            isInterfaceEnabled = enabled
+        }
         .animation(.easeInOut(duration: 0.25), value: isActive)
     }
 }

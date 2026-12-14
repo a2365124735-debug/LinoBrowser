@@ -111,6 +111,10 @@ final class AdBlockStorage {
         compiledURL.appendingPathComponent("combined-\(mask.storageKey).json")
     }
 
+    func compiledMaskAdvancedURL(for mask: AdBlockCategoryMask) -> URL {
+        compiledURL.appendingPathComponent("combined-\(mask.storageKey).adv.txt")
+    }
+
     func clearCompiledMasks() {
         lock.lock()
         defer { lock.unlock() }
@@ -158,9 +162,28 @@ final class AdBlockStorage {
         try? String(contentsOf: compiledMaskJSONURL(for: mask), encoding: .utf8)
     }
 
+    func loadCompiledMaskAdvancedRules(for mask: AdBlockCategoryMask) -> String? {
+        try? String(contentsOf: compiledMaskAdvancedURL(for: mask), encoding: .utf8)
+    }
+
     func saveCompiledMaskJSON(_ safariJSON: String, for mask: AdBlockCategoryMask) throws {
         ensureDirectories()
         try safariJSON.write(to: compiledMaskJSONURL(for: mask), atomically: true, encoding: .utf8)
+    }
+
+    func saveCompiledMaskOutput(
+        safariJSON: String,
+        advancedRules: String?,
+        for mask: AdBlockCategoryMask
+    ) throws {
+        ensureDirectories()
+        try safariJSON.write(to: compiledMaskJSONURL(for: mask), atomically: true, encoding: .utf8)
+        let advURL = compiledMaskAdvancedURL(for: mask)
+        if let advancedRules, !advancedRules.isEmpty {
+            try advancedRules.write(to: advURL, atomically: true, encoding: .utf8)
+        } else {
+            try? fileManager.removeItem(at: advURL)
+        }
     }
 
     func saveCompiledOutput(

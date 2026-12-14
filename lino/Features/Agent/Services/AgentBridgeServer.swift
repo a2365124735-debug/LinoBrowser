@@ -12,7 +12,7 @@ final class AgentBridgeServer {
         appSupportDirectory.appendingPathComponent("agent.sock")
     }
 
-    private let queue = DispatchQueue(label: "com.vellumbrowser.agent.bridge", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.linobrowser.agent.bridge", qos: .userInitiated)
     private var udsFD: Int32 = -1
     private var udsAcceptSource: DispatchSourceRead?
     private var didPrecompileRuntime: Bool = false

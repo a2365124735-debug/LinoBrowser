@@ -6,17 +6,15 @@ struct FavTabItem: View {
     let tab: Tab
     let isSelected: Bool
     let isDragging: Bool
+    var isAgentActive: Bool = false
     let onTap: () -> Void
+    let onRestoreActive: () -> Void
     let onFavoriteToggle: () -> Void
     let onClose: () -> Void
     let onDuplicate: () -> Void
     let onMoveToContainer: (TabContainer) -> Void
 
     @Environment(\.theme) private var theme
-    @EnvironmentObject var tabManager: TabManager
-    @EnvironmentObject var historyManager: HistoryManager
-    @EnvironmentObject var downloadManager: DownloadManager
-    @EnvironmentObject var privacyMode: PrivacyMode
 
     @State private var isHovering = false
 
@@ -69,14 +67,8 @@ struct FavTabItem: View {
             }
         }
         .onAppear {
-            if tabManager.isActive(tab) {
-                tab
-                    .restoreTransientState(
-                        historyManager: historyManager,
-                        downloadManager: downloadManager,
-                        tabManager: tabManager,
-                        isPrivate: privacyMode.isPrivate
-                    )
+            if isSelected {
+                onRestoreActive()
             }
         }
         .foregroundColor(theme.foreground)
@@ -101,7 +93,9 @@ struct FavTabItem: View {
                                 lineWidth: 1
                             )
                     }
-                    TabAgentRainbowShimmer(tabID: tab.id, isSelected: isSelected, cornerRadius: 10)
+                    if isAgentActive {
+                        TabAgentRainbowShimmer(tabID: tab.id, isSelected: isSelected, cornerRadius: 10)
+                    }
                 }
             }
         }

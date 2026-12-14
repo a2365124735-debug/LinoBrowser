@@ -2,8 +2,12 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.theme) var theme
-    @Environment(\.browserContentCornerRadius) private var cornerRadius
+    @ObservedObject var cornerRadiusBox: BrowserContentCornerRadiusBox
     @EnvironmentObject private var sidebarManager: SidebarManager
+
+    init(cornerRadiusBox: BrowserContentCornerRadiusBox = BrowserContentCornerRadiusBox()) {
+        self.cornerRadiusBox = cornerRadiusBox
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -60,6 +64,6 @@ struct HomeView: View {
             LauncherView(clearOverlay: true)
                 .zIndex(2)
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadiusBox.radius, style: .continuous))
     }
 }

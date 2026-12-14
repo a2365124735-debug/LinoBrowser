@@ -98,7 +98,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             if let url = event.url {
                 tab.updateURL(url)
                 tab.applySavedZoomForCurrentURL()
-                tab.setFavicon()
+                tab.setFavicon(allowNetworkFetch: false)
             }
             if let title = event.title, !title.isEmpty, tab.title != title {
                 tab.title = title
@@ -143,8 +143,8 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             }
             if let url = event.url {
                 tab.updateURL(url)
-                tab.setFavicon()
-                tab.updateHistory()
+                tab.setFavicon(allowNetworkFetch: true)
+                recordFinishedHistoryIfNeeded(for: tab)
                 tab.updateHeaderColor()
             }
             // Resync sidebar mouse shield after history/bfcache restores so a
@@ -155,6 +155,24 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
 
     func browserPage(_ page: BrowserPage, didFailNavigationWith error: Error, failingURL: URL?) {
         tab?.setNavigationError(error, for: failingURL)
+    }
+
+    func browserPageWebContentProcessDidTerminate(_ page: BrowserPage) {
+        guard let tab else { return }
+        let handleTermination: @MainActor () -> Void = {
+            if tab.tabManager?.activeTab?.id == tab.id {
+                tab.reload()
+            } else {
+                tab.destroyWebView(preserveInteractionState: true)
+            }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(handleTermination)
+        } else {
+            Task { @MainActor in
+                handleTermination()
+            }
+        }
     }
 
     func browserPage(_ page: BrowserPage, didReceiveScriptMessage message: BrowserScriptMessage) {
@@ -471,7 +489,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             tab.updateURL(updatedURL)
         }
         let preferredFaviconURL = update.favicon.flatMap(URL.init(string:))
-        tab.setFavicon(preferredURL: preferredFaviconURL)
+        tab.setFavicon(preferredURL: preferredFaviconURL, allowNetworkFetch: preferredFaviconURL != nil)
 
         scheduleHistoryUpdate(for: tab)
 
@@ -480,6 +498,15 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
                 mediaController?.syncTitleForTab(tab.id, newTitle: update.title)
             }
         }
+    }
+
+    private func recordFinishedHistoryIfNeeded(for tab: Tab) {
+        let key = "\(tab.url.absoluteString)|\(tab.title)"
+        guard key != lastRecordedHistoryKey else { return }
+        historyUpdateWorkItem?.cancel()
+        historyUpdateWorkItem = nil
+        lastRecordedHistoryKey = key
+        tab.updateHistory()
     }
 
     private func scheduleHistoryUpdate(for tab: Tab) {

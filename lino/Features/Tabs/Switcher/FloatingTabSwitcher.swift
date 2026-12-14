@@ -324,17 +324,20 @@ struct FloatingTabSwitcher: View {
                     return
                 }
                 tab.takeSnapshot(configuration: config) { image, _ in
-                    defer { group.leave() }
-
-                    guard let cgImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    guard let image else {
+                        group.leave()
                         return
                     }
-
-                    // Preserve the original aspect ratio of the snapshot
-                    let originalSize = CGSize(width: cgImage.width, height: cgImage.height)
-                    let nsImage = NSImage(cgImage: cgImage, size: originalSize)
-
-                    self.tabSnapshots[tab] = TabSnapshot(image: nsImage, url: url)
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                        DispatchQueue.main.async {
+                            defer { group.leave() }
+                            guard let cgImage else { return }
+                            let originalSize = CGSize(width: cgImage.width, height: cgImage.height)
+                            let nsImage = NSImage(cgImage: cgImage, size: originalSize)
+                            self.tabSnapshots[tab] = TabSnapshot(image: nsImage, url: url)
+                        }
+                    }
                 }
             }
         }

@@ -26,8 +26,6 @@ Open Terminal, then paste and run:
 xattr -dr com.apple.quarantine "/Applications/Lino.app"
 open "/Applications/Lino.app"
 
-If the app is named Vellum.app, replace Lino.app in those paths with Vellum.app.
-
 If it still will not open
 
 - Make sure the app is in Applications, rather than launched directly from the disk image.

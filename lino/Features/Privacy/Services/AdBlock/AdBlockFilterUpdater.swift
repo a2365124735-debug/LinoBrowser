@@ -212,8 +212,13 @@ final class AdBlockFilterUpdater {
             return nil
         }
 
+        let sanitizedAdvanced = Self.sanitizeAdvancedRules(compiled.advancedRulesText)
         do {
-            try storage.saveCompiledMaskJSON(optimized.json, for: mask)
+            try storage.saveCompiledMaskOutput(
+                safariJSON: optimized.json,
+                advancedRules: sanitizedAdvanced,
+                for: mask
+            )
             let hash = AdBlockStorage.shortHash(of: optimized.json)
             let updatedMeta = storage.updateMetadata { current in
                 current.compilerVersion = AdBlockMetadata.currentCompilerVersion

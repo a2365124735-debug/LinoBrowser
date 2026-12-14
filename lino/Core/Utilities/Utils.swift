@@ -12,6 +12,11 @@ func extractDomainOrIP(from text: String) -> String? {
     return host
 }
 
+private let ipv4HostRegex = try! NSRegularExpression(pattern: #"^(\d{1,3}\.){3}\d{1,3}$"#)
+private let domainHostRegex = try! NSRegularExpression(
+    pattern: #"^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)+$"#
+)
+
 func isValidURL(_ text: String) -> Bool {
     guard let host = extractDomainOrIP(from: text) else { return false }
 
@@ -19,15 +24,12 @@ func isValidURL(_ text: String) -> Bool {
         return true
     }
 
-    let ipPattern = #"^(\d{1,3}\.){3}\d{1,3}$"#
-    if host.range(of: ipPattern, options: .regularExpression) != nil {
+    let range = NSRange(host.startIndex ..< host.endIndex, in: host)
+    if ipv4HostRegex.firstMatch(in: host, options: [], range: range) != nil {
         return true
     }
 
-    let domainPattern =
-        #"^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)+$"#
-
-    return host.range(of: domainPattern, options: .regularExpression) != nil
+    return domainHostRegex.firstMatch(in: host, options: [], range: range) != nil
 }
 
 func constructURL(from text: String) -> URL? {

@@ -97,11 +97,13 @@ final class BrowserEngineProfile {
                 return false
             }
         }
+        let usesDefaultSystemProxy = !environmentSettings.isIsolationEnabled || environmentSettings.proxyBinding == .system
         proxyLock.lock()
-        let proxyApplied = lastAppliedProxyState != .unset
+        let proxyApplied = lastAppliedProxyState != .unset || usesDefaultSystemProxy
         proxyLock.unlock()
         cookiePolicyLock.lock()
         let cookieApplied = lastAppliedCookiePolicy == privacySettings.cookiesPolicy
+            || (lastAppliedCookiePolicy == nil && privacySettings.cookiesPolicy == .allowAll)
         cookiePolicyLock.unlock()
         return proxyApplied && cookieApplied
     }

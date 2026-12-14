@@ -5,7 +5,7 @@ import SwiftUI
     import os.log
 
     private let logger = Logger(
-        subsystem: "com.vellumbrowser.app", category: "NSPageView"
+        subsystem: "com.linobrowser.app", category: "NSPageView"
     )
 
     /// A ``NSViewControllerRepresentable`` for showing ``NSPageController``.
@@ -122,6 +122,7 @@ import SwiftUI
         var onSelectedIndexChanged: ((Int) -> Void)?
         var onContentPrepared: ((T) -> Void)?
         private var previousBoundsSize: CGSize = .zero
+        private var isLiveTransitioning = false
         private var cachedControllers: [NSPageController.ObjectIdentifier: NSPageViewContentController<T, V>] = [:]
 
         override func loadView() {
@@ -151,7 +152,9 @@ import SwiftUI
             let currentSize = self.view.bounds.size
             if currentSize != previousBoundsSize {
                 previousBoundsSize = currentSize
-                self.completeTransition()
+                if isLiveTransitioning {
+                    self.completeTransition()
+                }
             }
         }
 
@@ -205,6 +208,14 @@ import SwiftUI
             }
             cachedControllers[identifier] = controller
             return controller
+        }
+
+        func pageControllerWillStartLiveTransition(_ pageController: NSPageController) {
+            isLiveTransitioning = true
+        }
+
+        func pageControllerDidEndLiveTransition(_ pageController: NSPageController) {
+            isLiveTransitioning = false
         }
 
         func pageController(_ pageController: NSPageController, didTransitionTo object: Any) {

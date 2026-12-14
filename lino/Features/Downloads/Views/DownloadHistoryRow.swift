@@ -6,8 +6,30 @@ struct DownloadHistoryRow: View {
     @EnvironmentObject var downloadManager: DownloadManager
     @Environment(\.theme) private var theme
     @State private var isHovered = false
+    @State private var cachedFileIcon: NSImage?
+
+    private static var extensionIconCache: [String: NSImage] = [:]
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
 
     var body: some View {
+        if download.status == .completed, let url = download.destinationURL {
+            rowBody
+                .onDrag {
+                    guard FileManager.default.fileExists(atPath: url.path) else {
+                        return NSItemProvider()
+                    }
+                    return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
+                }
+        } else {
+            rowBody
+        }
+    }
+
+    private var rowBody: some View {
         HStack(spacing: 10) {
             fileIconView
 
@@ -63,9 +85,12 @@ struct DownloadHistoryRow: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
         .background(
-            ConditionallyConcentricRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isHovered ? theme.mutedBackground.opacity(0.5) : .clear)
         )
+        .onAppear {
+            loadFileIconIfNeeded()
+        }
         .contentShape(Rectangle())
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) {
@@ -195,16 +220,36 @@ struct DownloadHistoryRow: View {
 
     /// Returns the native macOS file icon for this download, matching what Finder shows.
     private var nativeFileIcon: NSImage {
-        if let url = download.destinationURL,
-           FileManager.default.fileExists(atPath: url.path)
-        {
-            return NSWorkspace.shared.icon(forFile: url.path)
+        if let cachedFileIcon {
+            return cachedFileIcon
         }
-        let ext = (download.fileName as NSString).pathExtension
-        if !ext.isEmpty, let utType = UTType(filenameExtension: ext) {
-            return NSWorkspace.shared.icon(for: utType)
+        let ext = (download.fileName as NSString).pathExtension.lowercased()
+        if let cached = Self.extensionIconCache[ext] {
+            return cached
         }
-        return NSWorkspace.shared.icon(for: .data)
+        let icon: NSImage = if !ext.isEmpty, let utType = UTType(filenameExtension: ext) {
+            NSWorkspace.shared.icon(for: utType)
+        } else {
+            NSWorkspace.shared.icon(for: .data)
+        }
+        if Self.extensionIconCache.count < 256 {
+            Self.extensionIconCache[ext] = icon
+        }
+        return icon
+    }
+
+    private func loadFileIconIfNeeded() {
+        guard cachedFileIcon == nil, let url = download.destinationURL else { return }
+        let path = url.path
+        Task.detached(priority: .utility) {
+            guard FileManager.default.fileExists(atPath: path) else { return }
+            let icon = await MainActor.run {
+                NSWorkspace.shared.icon(forFile: path)
+            }
+            await MainActor.run {
+                cachedFileIcon = icon
+            }
+        }
     }
 
     private var statusColor: Color {
@@ -236,9 +281,10 @@ struct DownloadHistoryRow: View {
     }
 
     private func timeAgo(from date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        formatter.locale = LocalizationManager.shared.locale
-        return formatter.localizedString(for: date, relativeTo: Date())
+        let locale = LocalizationManager.shared.locale
+        if Self.relativeDateFormatter.locale != locale {
+            Self.relativeDateFormatter.locale = locale
+        }
+        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
     }
 }

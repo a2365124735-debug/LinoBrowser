@@ -102,6 +102,21 @@ private final class LinoWKWebView: WKWebView {
     private var horizontalSwipeAccumY: CGFloat = 0
     private var trackingHorizontalSwipe = false
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            WebKitAppKitGestureSuppression.suppressDeferringClickGestures(on: self)
+        }
+    }
+
+    override func addGestureRecognizer(_ gestureRecognizer: NSGestureRecognizer) {
+        super.addGestureRecognizer(gestureRecognizer)
+        // WebKit may attach AppKit press/mouse-tracking recognizers after init; disable as they arrive.
+        if WebKitAppKitGestureSuppression.isDeferringClickGesture(gestureRecognizer) {
+            gestureRecognizer.isEnabled = false
+        }
+    }
+
     override func swipe(with event: NSEvent) {
         guard handlesBackForwardSwipeGestures else {
             super.swipe(with: event)
@@ -168,6 +183,102 @@ private final class LinoWKWebView: WKWebView {
         default:
             break
         }
+    }
+}
+
+/// Disables WebKit AppKit gesture recognizers that defer `mouseDown` until press/drag
+/// arbitration finishes — that deferral drops short clicks or stretches them into long-presses.
+/// Preference tuning alone can silently no-op when private feature keys are missing.
+enum WebKitAppKitGestureSuppression {
+    static func isDeferringClickGesture(_ recognizer: NSGestureRecognizer) -> Bool {
+        let className = String(describing: type(of: recognizer))
+        if className.contains("WKPress")
+            || className.contains("WKMouseTracking")
+            || className.contains("WKPointerTracking")
+        {
+            return true
+        }
+        // NSGestureRecognizer.name is macOS 26+; AppKit gesture names only exist there anyway.
+        #if compiler(>=6.2)
+            guard #available(macOS 26.0, *), let name = recognizer.name, name.hasPrefix("WK") else {
+                return false
+            }
+            return name.contains("Click")
+                || name.contains("Press")
+                || name.contains("MouseTracking")
+                || name.contains("Pointer")
+        #else
+            return false
+        #endif
+    }
+
+    static func suppressDeferringClickGestures(on webView: WKWebView) {
+        for recognizer in webView.gestureRecognizers where isDeferringClickGesture(recognizer) {
+            recognizer.isEnabled = false
+        }
+    }
+
+    static func enabledDeferringClickGestures(on webView: WKWebView) -> [NSGestureRecognizer] {
+        webView.gestureRecognizers.filter { isDeferringClickGesture($0) && $0.isEnabled }
+    }
+}
+
+enum WebKitPerformanceFeatureTuning {
+    private typealias SetFeatureIMP = @convention(c) (AnyObject, Selector, ObjCBool, AnyObject) -> Void
+    private typealias GetFeatureIMP = @convention(c) (AnyObject, Selector, AnyObject) -> ObjCBool
+
+    private static let setSelector = NSSelectorFromString("_setEnabled:forFeature:")
+    private static let getSelector = NSSelectorFromString("_isEnabledForFeature:")
+
+    static let desiredFeatures: [String: Bool] = [
+        // Route mouse/hover/click directly through WebKit's NSResponder path instead of macOS AppKit gesture deferrals.
+        // Do NOT touch PreferPageRenderingUpdatesNear60FPSEnabled — WebKit keeps ~60Hz rAF on purpose for
+        // compatibility/power; unlocking ProMotion here tanks Speedometer-style main-thread workloads.
+        "UseAppKitGestures": false,
+        "UseAppKitGesturesForGestureEvents": false,
+        "UseAppKitGesturesForPointerEvents": false
+    ]
+
+    private static let cachedFeaturesByKey: [String: AnyObject] = {
+        let featuresSelector = NSSelectorFromString("_features")
+        guard WKPreferences.responds(to: featuresSelector),
+              let features = WKPreferences.perform(featuresSelector)?.takeUnretainedValue() as? [NSObject]
+        else {
+            return [:]
+        }
+        var map: [String: AnyObject] = [:]
+        for feature in features {
+            if let key = feature.value(forKey: "key") as? String, desiredFeatures[key] != nil {
+                map[key] = feature
+            }
+        }
+        return map
+    }()
+
+    static func apply(to preferences: WKPreferences) {
+        guard !cachedFeaturesByKey.isEmpty,
+              preferences.responds(to: setSelector),
+              let method = class_getInstanceMethod(WKPreferences.self, setSelector)
+        else { return }
+        let setFn = unsafeBitCast(method_getImplementation(method), to: SetFeatureIMP.self)
+        for (key, enabled) in desiredFeatures {
+            if let feature = cachedFeaturesByKey[key] {
+                setFn(preferences, setSelector, ObjCBool(enabled), feature)
+            }
+        }
+    }
+
+    static func currentValues(on preferences: WKPreferences) -> [String: Bool] {
+        guard !cachedFeaturesByKey.isEmpty,
+              preferences.responds(to: getSelector),
+              let method = class_getInstanceMethod(WKPreferences.self, getSelector)
+        else { return [:] }
+        let getFn = unsafeBitCast(method_getImplementation(method), to: GetFeatureIMP.self)
+        var result: [String: Bool] = [:]
+        for (key, feature) in cachedFeaturesByKey {
+            result[key] = getFn(preferences, getSelector, feature).boolValue
+        }
+        return result
     }
 }
 
@@ -256,6 +367,9 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         if let existingWebView {
             self.webView = existingWebView
+            // Popup / reused views may already have AppKit gesture recognizers attached.
+            WebKitPerformanceFeatureTuning.apply(to: existingWebView.configuration.preferences)
+            WebKitAppKitGestureSuppression.suppressDeferringClickGestures(on: existingWebView)
         } else {
             let webConfiguration = WKWebViewConfiguration()
             webConfiguration.websiteDataStore = profile.dataStore
@@ -276,6 +390,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             webConfiguration.preferences.isElementFullscreenEnabled = true
             webConfiguration.preferences.isSiteSpecificQuirksModeEnabled = true
             webConfiguration.preferences.inactiveSchedulingPolicy = .throttle
+            WebKitPerformanceFeatureTuning.apply(to: webConfiguration.preferences)
             webConfiguration.mediaTypesRequiringUserActionForPlayback =
                 configuration.mediaPlaybackRequiresUserAction ? .all : []
 
@@ -291,6 +406,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             createdWebView.customUserAgent = (configuration.userAgent?.isEmpty == false)
                 ? configuration.userAgent
                 : MacDevicePreset.defaultSafariUA
+            WebKitAppKitGestureSuppression.suppressDeferringClickGestures(on: createdWebView)
             self.webView = createdWebView
         }
 
@@ -650,17 +766,36 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         targetURL: URL?,
         forceRebuildStatic: Bool = false
     ) {
+        let nextAdvanced: (scripts: [WKUserScript], fingerprint: String)? = if let targetURL {
+            switch AdBlockEngine.shared.cachedAdvancedUserScriptsIfReady(
+                for: targetURL,
+                privacySettings: pageConfiguration.privacySettings
+            ) {
+            case .hit(let cached):
+                cached
+            case .miss:
+                nil
+            }
+        } else {
+            nil
+        }
+        applyUserScripts(
+            on: contentController,
+            nextAdvanced: nextAdvanced,
+            forceRebuildStatic: forceRebuildStatic
+        )
+    }
+
+    private func applyUserScripts(
+        on contentController: WKUserContentController,
+        nextAdvanced: (scripts: [WKUserScript], fingerprint: String)?,
+        forceRebuildStatic: Bool = false
+    ) {
         if forceRebuildStatic || !hasInstalledInitialUserScripts {
             cachedPageUserScripts = buildStaticPageUserScripts(pageConfiguration.userScripts)
             cachedAutofillUserScript = buildAutofillUserScript()
         }
 
-        let nextAdvanced = targetURL.flatMap {
-            AdBlockEngine.shared.makeAdvancedUserScripts(
-                for: $0,
-                privacySettings: pageConfiguration.privacySettings
-            )
-        }
         let nextFingerprint = nextAdvanced?.fingerprint
 
         // Fast path: skip removeAllUserScripts() + XPC re-upload whenever the effective script set is unchanged.
@@ -804,6 +939,11 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.allowsMagnification
     }
 
+    var interactionState: Any? {
+        get { webView.interactionState }
+        set { webView.interactionState = newValue }
+    }
+
     var magnification: CGFloat {
         webView.magnification
     }
@@ -921,15 +1061,32 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         let script = """
         (function(needle, matchCase) {
             try {
-                const text = (document.body && document.body.innerText) || '';
-                if (!needle || !text) return 0;
-                const haystack = matchCase ? text : text.toLowerCase();
+                if (!needle || !document.body) return 0;
                 const target = matchCase ? needle : needle.toLowerCase();
+                const targetLen = target.length;
+                if (!targetLen) return 0;
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+                    acceptNode: function(node) {
+                        const p = node.parentElement;
+                        if (!p) return NodeFilter.FILTER_REJECT;
+                        const tag = p.tagName;
+                        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') {
+                            return NodeFilter.FILTER_REJECT;
+                        }
+                        return NodeFilter.FILTER_ACCEPT;
+                    }
+                });
                 let count = 0;
-                let pos = 0;
-                while ((pos = haystack.indexOf(target, pos)) !== -1) {
-                    count++;
-                    pos += target.length;
+                let node;
+                while ((node = walker.nextNode())) {
+                    const val = node.nodeValue;
+                    if (!val || val.length < targetLen) continue;
+                    const haystack = matchCase ? val : val.toLowerCase();
+                    let pos = 0;
+                    while ((pos = haystack.indexOf(target, pos)) !== -1) {
+                        count++;
+                        pos += targetLen;
+                    }
                 }
                 return count;
             } catch (_) {
@@ -967,7 +1124,11 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         isDOMReadyForCurrentNav = false
-        webView.load(effectiveRequest)
+        if let url = effectiveRequest.url, url.isFileURL {
+            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            webView.load(effectiveRequest)
+        }
     }
 
     func reload() {
@@ -1269,7 +1430,11 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let pendingLoadRequest {
             self.pendingLoadRequest = nil
             isDOMReadyForCurrentNav = false
-            webView.load(pendingLoadRequest)
+            if let url = pendingLoadRequest.url, url.isFileURL {
+                webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            } else {
+                webView.load(pendingLoadRequest)
+            }
             return
         }
 
@@ -1419,7 +1584,28 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
            navigationAction.targetFrame?.isMainFrame != false,
            let targetURL = navigationAction.request.url
         {
-            updateAdBlockForNavigation(to: targetURL)
+            // Never gate decisionHandler on AdBlock — cache miss resolves in the background.
+            switch updateAdBlockContentRulesAndCheckScripts(for: targetURL) {
+            case .hit(let cached):
+                applyUserScripts(
+                    on: webView.configuration.userContentController,
+                    nextAdvanced: cached,
+                    forceRebuildStatic: false
+                )
+            case .miss:
+                let privacy = pageConfiguration.privacySettings
+                AdBlockEngine.shared.resolveAdvancedUserScriptsAsync(
+                    for: targetURL,
+                    privacySettings: privacy
+                ) { [weak self] resolved in
+                    guard let self, self.currentAdBlockURL == targetURL else { return }
+                    self.applyUserScripts(
+                        on: self.webView.configuration.userContentController,
+                        nextAdvanced: resolved,
+                        forceRebuildStatic: false
+                    )
+                }
+            }
         }
 
         switch policy {
@@ -1435,7 +1621,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    private func updateAdBlockForNavigation(to targetURL: URL) {
+    private func updateAdBlockContentRulesAndCheckScripts(for targetURL: URL) -> AdBlockEngine.AdvancedScriptsCacheLookup {
         currentAdBlockURL = targetURL
         let privacy = pageConfiguration.privacySettings
         let bypassed = !privacy.adBlock.enabled || privacy.adBlock.isDomainAllowed(for: targetURL)
@@ -1462,7 +1648,10 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
         }
 
-        rebuildUserScripts(on: contentController, targetURL: targetURL, forceRebuildStatic: false)
+        return AdBlockEngine.shared.cachedAdvancedUserScriptsIfReady(
+            for: targetURL,
+            privacySettings: privacy
+        )
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -1613,6 +1802,10 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         completionHandler(.performDefaultHandling, nil)
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        delegate?.browserPageWebContentProcessDidTerminate(self)
+    }
+
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationResponse: WKNavigationResponse,
@@ -1690,11 +1883,13 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     ) -> WKWebView? {
         guard let delegate else { return nil }
 
+        WebKitPerformanceFeatureTuning.apply(to: configuration.preferences)
         let popupWebView = LinoWKWebView(frame: .zero, configuration: configuration)
         popupWebView.handlesBackForwardSwipeGestures = pageConfiguration.allowsBackForwardNavigationGestures
         popupWebView.customUserAgent = (pageConfiguration.userAgent?.isEmpty == false)
             ? pageConfiguration.userAgent
             : MacDevicePreset.defaultSafariUA
+        WebKitAppKitGestureSuppression.suppressDeferringClickGestures(on: popupWebView)
         let popupPage = BrowserPage(
             profile: profile,
             configuration: pageConfiguration,

@@ -185,6 +185,7 @@ final class AdBlockEngineTests: XCTestCase {
         XCTAssertTrue(patched.contains(#"e(Ir,"THROTTLE_DELAY_MS",1200);"#))
         XCTAssertTrue(patched.contains("s.protectionObserver=null"))
         XCTAssertTrue(patched.contains("__linoAbScrollUntil") || patched.contains("window.__linoAbScrollUntil") || patched.contains("_s=window.__linoAbScrollUntil"))
+        XCTAssertFalse(patched.contains("__linoAbInteractUntil"))
         XCTAssertTrue(
             AdBlockScriptletRuntime.isPathologicalCSSSelectorRule(
                 #"div[class*=" "][style^="width: 1px; height: 1px"] { display: block !important; }"#
@@ -249,9 +250,9 @@ final class AdBlockEngineTests: XCTestCase {
         meta.compilerVersion = AdBlockMetadata.currentCompilerVersion
         meta.bucketHashes[AdBlockBucket.ads.rawValue] = "keephash1234"
         let validID = meta.ruleListIdentifier(for: .ads)
-        let legacyV1ID = "com.vellumbrowser.adblock.privacy.oldv1hash"
-        let orphanedV2ID = "com.vellumbrowser.adblock.v2.ads.oldhash9999"
-        let unrelatedID = "com.vellumbrowser.other.list"
+        let legacyV1ID = "com.linobrowser.adblock.privacy.oldv1hash"
+        let orphanedV2ID = "com.linobrowser.adblock.v2.ads.oldhash9999"
+        let unrelatedID = "com.linobrowser.other.list"
 
         for id in [validID, legacyV1ID, orphanedV2ID, unrelatedID] {
             let exp = expectation(description: "compile \(id)")
@@ -370,5 +371,60 @@ final class AdBlockEngineTests: XCTestCase {
         // 4: post-block allowlist exceptions coalesced without restricting resource-type
         XCTAssertNil((outRules[4]["trigger"] as? [String: Any])?["resource-type"])
         XCTAssertEqual((outRules[4]["trigger"] as? [String: Any])?["if-domain"] as? [String], ["*allow-a.com", "*allow-b.com"])
+    }
+
+    func testScriptletRuntimePrewarmAndSinglePassUpwardRewrite() throws {
+        AdBlockScriptletRuntime.shared.prewarm()
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lino-upward-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let advancedRules = """
+        example.com#?#ytd-rich-item-renderer > #content:upward(1)
+        example.com#?#div:contains(Sponsored)
+        """
+        let webExt = try WebExtension(containerURL: tmpDir, version: SafariVersion.autodetect())
+        _ = try webExt.buildFilterEngine(rules: advancedRules)
+
+        let url = try XCTUnwrap(URL(string: "https://example.com/"))
+        let config = try XCTUnwrap(webExt.lookup(pageUrl: url, topUrl: nil))
+        let built = try XCTUnwrap(AdBlockScriptletRuntime.shared.buildUserScripts(for: config, pageURL: url))
+        XCTAssertEqual(built.scripts.count, 2)
+        XCTAssertTrue(built.scripts[0].source.contains(":has("))
+        XCTAssertTrue(built.scripts[1].source.contains("ExtendedCss"))
+        XCTAssertTrue(built.scripts[1].source.contains("__linoAbScrollUntil"))
+        XCTAssertFalse(built.scripts[1].source.contains("pointermove"))
+        XCTAssertFalse(built.scripts[1].source.contains("__linoAbInteractUntil"))
+    }
+
+    func testPromoteSimpleRemoveRulePromotesVisualSelectorsOnly() throws {
+        XCTAssertEqual(
+            AdBlockScriptletRuntime.promoteSimpleRemoveRule(".bili-feed-card:has(> .ad-tag) { remove: true; }"),
+            ".bili-feed-card:has(> .ad-tag) { display: none !important; }"
+        )
+        XCTAssertNil(AdBlockScriptletRuntime.promoteSimpleRemoveRule(#"style[id="anti-ad"] { remove: true; }"#))
+        XCTAssertNil(AdBlockScriptletRuntime.promoteSimpleRemoveRule("div:contains(Ad) { remove: true; }"))
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lino-remove-promote-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let advancedRules = """
+        example.com#$?#.ad-slot:has(> .badge) { remove: true; }
+        """
+        let webExt = try WebExtension(containerURL: tmpDir, version: SafariVersion.autodetect())
+        _ = try webExt.buildFilterEngine(rules: advancedRules)
+
+        let url = try XCTUnwrap(URL(string: "https://example.com/"))
+        let config = try XCTUnwrap(webExt.lookup(pageUrl: url, topUrl: nil))
+        let built = try XCTUnwrap(AdBlockScriptletRuntime.shared.buildUserScripts(for: config, pageURL: url))
+        // `partitionExtendedCSS` intentionally keeps `remove: true` rules on the main-frame
+        // extended-css path rather than promoting them into every-iframe document_start CSS.
+        XCTAssertEqual(built.scripts.count, 1)
+        XCTAssertTrue(built.scripts[0].isForMainFrameOnly)
+        XCTAssertTrue(built.scripts[0].source.contains("ExtendedCss"))
     }
 }

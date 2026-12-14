@@ -54,7 +54,8 @@ final class OverlayScrimNSView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point), !excludedFrame.contains(point) else {
+        let localPoint = convert(point, from: superview)
+        guard bounds.contains(localPoint), !excludedFrame.contains(localPoint) else {
             return nil
         }
         return self

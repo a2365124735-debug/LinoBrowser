@@ -381,20 +381,20 @@ struct FingerprintingProtectionProfile: Equatable {
 
 final class BrowserPrivacyService {
     private enum StaticRuleListIdentifier: String, CaseIterable {
-        case thirdPartyCookies = "com.vellumbrowser.privacy.cookies.third-party.v1"
-        case allCookies = "com.vellumbrowser.privacy.cookies.all.v1"
-        case agentLite = "com.vellumbrowser.agent.lite.v2"
+        case thirdPartyCookies = "com.linobrowser.privacy.cookies.third-party.v1"
+        case allCookies = "com.linobrowser.privacy.cookies.all.v1"
+        case agentLite = "com.linobrowser.agent.lite.v2"
     }
 
     private static let legacyRuleListIdentifiers = [
-        "com.vellumbrowser.privacy.trackers.v1",
-        "com.vellumbrowser.privacy.adblock.v1",
-        "com.vellumbrowser.privacy.trackers.easyprivacy.v2",
-        "com.vellumbrowser.privacy.adblock.core.v2",
-        "com.vellumbrowser.privacy.adblock.easylist.v2",
-        "com.vellumbrowser.privacy.adblock.regional.v2",
-        "com.vellumbrowser.privacy.adblock.cosmetic.v2",
-        "com.vellumbrowser.agent.lite.v1"
+        "com.linobrowser.privacy.trackers.v1",
+        "com.linobrowser.privacy.adblock.v1",
+        "com.linobrowser.privacy.trackers.easyprivacy.v2",
+        "com.linobrowser.privacy.adblock.core.v2",
+        "com.linobrowser.privacy.adblock.easylist.v2",
+        "com.linobrowser.privacy.adblock.regional.v2",
+        "com.linobrowser.privacy.adblock.cosmetic.v2",
+        "com.linobrowser.agent.lite.v1"
     ]
 
     static let shared = BrowserPrivacyService()

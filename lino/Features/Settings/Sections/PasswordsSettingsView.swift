@@ -15,6 +15,7 @@ struct PasswordsSettingsView: View {
     @State private var spaceFilter: PasswordSpaceFilter = .all
     @State private var hasInitializedSpaceFilter = false
     @State private var revealedPasswordIDs: [String: String] = [:]
+    @State private var hoveredEntryID: String?
     @State private var pendingDelete: SavedPasswordSummary?
     @State private var editorMode: PasswordEditorMode?
     @State private var transferStatusTitle: String?
@@ -345,127 +346,137 @@ struct PasswordsSettingsView: View {
     }
 
     private var passwordsTable: some View {
-        GeometryReader { geometry in
-            let contentWidth = max(minimumTableContentWidth, geometry.size.width)
-            let actionsColumnWidth = max(84, contentWidth - 784)
+        VStack(spacing: 0) {
+            passwordTableHeader
 
-            ScrollView(.horizontal, showsIndicators: true) {
-                VStack(spacing: 0) {
-                    passwordTableHeader(actionsColumnWidth: actionsColumnWidth)
+            Divider()
+                .overlay(Color(.separatorColor).opacity(0.45))
 
-                    Divider()
-                        .overlay(Color(.separatorColor).opacity(0.7))
-
-                    ScrollView(.vertical) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(filteredEntries, id: \.id) { entry in
-                                passwordTableRow(entry, actionsColumnWidth: actionsColumnWidth)
-
-                                if entry.id != filteredEntries.last?.id {
-                                    Divider()
-                                        .overlay(Color(.separatorColor).opacity(0.45))
-                                        .padding(.leading, 12)
-                                }
-                            }
-                        }
-                    }
+            if filteredEntries.count > 8 {
+                ScrollView(.vertical) {
+                    passwordTableRows
                 }
-                .frame(width: contentWidth, alignment: .leading)
-            }
-            .background(Color(.controlBackgroundColor).opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color(.separatorColor).opacity(0.55), lineWidth: 1)
+                .frame(maxHeight: 420)
+            } else {
+                passwordTableRows
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+        .background(Color(.controlBackgroundColor).opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color(.separatorColor).opacity(0.45), lineWidth: 1)
+        }
     }
 
-    private var minimumTableContentWidth: CGFloat {
-        868
+    private var passwordTableRows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(filteredEntries, id: \.id) { entry in
+                passwordTableRow(entry)
+
+                if entry.id != filteredEntries.last?.id {
+                    Divider()
+                        .overlay(Color(.separatorColor).opacity(0.35))
+                        .padding(.leading, 44)
+                }
+            }
+        }
     }
 
-    private var tableLeadingInset: CGFloat {
-        10
-    }
-
-    private var tableTrailingInset: CGFloat {
+    private var tableHorizontalInset: CGFloat {
         14
     }
 
-    private func passwordTableHeader(actionsColumnWidth: CGFloat) -> some View {
+    private var passwordTableHeader: some View {
         HStack(spacing: 12) {
-            tableHeaderCell(L10n.string("Site"), width: 260, alignment: .leading)
-            tableHeaderCell(L10n.string("Username"), width: 220, alignment: .leading)
-            tableHeaderCell(L10n.string("Password"), width: 240, alignment: .leading)
-            tableHeaderCell(L10n.string("Actions"), width: actionsColumnWidth, alignment: .leading)
+            tableHeaderCell(L10n.string("Site"), alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            tableHeaderCell(L10n.string("Username"), alignment: .leading)
+                .frame(width: 190, alignment: .leading)
+            tableHeaderCell(L10n.string("Password"), alignment: .leading)
+                .frame(width: 170, alignment: .leading)
+            tableHeaderCell("", alignment: .trailing)
+                .frame(width: 56, alignment: .trailing)
         }
-        .padding(.leading, tableLeadingInset)
-        .padding(.trailing, tableTrailingInset)
-        .padding(.vertical, 12)
-        .background(Color(.controlBackgroundColor).opacity(0.3))
+        .padding(.horizontal, tableHorizontalInset)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.025))
     }
 
-    private func passwordTableRow(_ entry: SavedPasswordSummary, actionsColumnWidth: CGFloat) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 10) {
-                SiteFaviconView(host: entry.host, size: 20, cornerRadius: 5)
+    private func passwordTableRow(_ entry: SavedPasswordSummary) -> some View {
+        let isHovered = hoveredEntryID == entry.id
 
-                VStack(alignment: .leading, spacing: 3) {
+        return HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                SiteFaviconView(host: entry.host, size: 22, cornerRadius: 6)
+
+                VStack(alignment: .leading, spacing: 2) {
                     Text(entry.host)
-                        .font(.subheadline.weight(.medium))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.foreground)
                         .lineLimit(1)
                     if let subtitle = siteSubtitle(for: entry) {
                         Text(subtitle)
-                            .font(.caption2)
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
             }
-            .frame(width: 260, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(entry.displayUsername)
-                    .font(.subheadline)
+                    .font(.system(size: 12.5))
                     .foregroundStyle(entry.username.isEmpty ? .secondary : .primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
 
                 copyActionButton(help: L10n.string("Copy username")) {
                     passwordManager.copyToPasteboard(entry.username)
                 }
+                .opacity(isHovered ? 1 : 0.65)
             }
-            .frame(width: 220, alignment: .leading)
+            .frame(width: 190, alignment: .leading)
 
-            HStack(spacing: 6) {
-                Text(revealedPasswordIDs[entry.id] ?? "••••••••••••")
-                    .font(.system(.subheadline, design: .monospaced))
+            HStack(spacing: 4) {
+                Text(revealedPasswordIDs[entry.id] ?? "••••••••")
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(theme.foreground)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 2)
 
                 Button {
                     toggleReveal(entry)
                 } label: {
                     Image(systemName: revealedPasswordIDs[entry.id] == nil ? "eye" : "eye.slash")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(revealedPasswordIDs[entry.id] == nil ? L10n.string("Reveal password") : L10n.string("Hide password"))
+                .opacity(isHovered || revealedPasswordIDs[entry.id] != nil ? 1 : 0.65)
 
                 copyActionButton(help: L10n.string("Copy password")) {
                     copyPassword(entry)
                 }
+                .opacity(isHovered ? 1 : 0.65)
             }
-            .frame(width: 240, alignment: .leading)
+            .frame(width: 170, alignment: .leading)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 Button {
                     editEntry(entry)
                 } label: {
                     Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(L10n.string("Edit Password"))
@@ -474,16 +485,24 @@ struct PasswordsSettingsView: View {
                     pendingDelete = entry
                 } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(L10n.string("Delete saved password"))
             }
-            .frame(width: actionsColumnWidth, alignment: .leading)
+            .frame(width: 56, alignment: .trailing)
+            .opacity(isHovered ? 1 : 0.55)
         }
-        .padding(.leading, tableLeadingInset)
-        .padding(.trailing, tableTrailingInset)
-        .padding(.vertical, 12)
+        .padding(.horizontal, tableHorizontalInset)
+        .padding(.vertical, 10)
+        .background(isHovered ? Color.primary.opacity(0.035) : Color.clear)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            hoveredEntryID = hovering ? entry.id : (hoveredEntryID == entry.id ? nil : hoveredEntryID)
+        }
     }
 
     private func siteSubtitle(for entry: SavedPasswordSummary) -> String? {
@@ -496,20 +515,22 @@ struct PasswordsSettingsView: View {
         return entry.origin
     }
 
-    private func tableHeaderCell(_ title: String, width: CGFloat, alignment: Alignment) -> some View {
+    private func tableHeaderCell(_ title: String, alignment: Alignment) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
-            .frame(width: width, alignment: alignment)
+            .frame(maxWidth: .infinity, alignment: alignment)
     }
 
     private func copyActionButton(help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             LinoIcons(
                 icon: .copy,
-                size: .custom(14),
+                size: .custom(13),
                 color: .secondary
             )
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(help)

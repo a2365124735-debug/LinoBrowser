@@ -5,6 +5,17 @@ import Inject
 import SwiftData
 import SwiftUI
 
+private struct WindowServicesEnvironmentKey: EnvironmentKey {
+    static let defaultValue: WindowServicesHost? = nil
+}
+
+extension EnvironmentValues {
+    var windowServices: WindowServicesHost? {
+        get { self[WindowServicesEnvironmentKey.self] }
+        set { self[WindowServicesEnvironmentKey.self] = newValue }
+    }
+}
+
 final class PrivacyMode: ObservableObject {
     @Published var isPrivate: Bool
 
@@ -229,10 +240,6 @@ final class WindowServicesHost: ObservableObject {
                 AppearanceManager.shared.appearance = mode
             }
         }
-        observe(.checkForUpdates) { [weak self] note in
-            guard let self, note.object as? NSWindow === windowProvider() ?? NSApp.keyWindow else { return }
-            self.updateService.checkForUpdates()
-        }
         observe(.selectTabAtIndex) { [weak self] note in
             Task { @MainActor [weak self] in
                 guard let self, note.object as? NSWindow === windowProvider() ?? NSApp.keyWindow else { return }
@@ -384,6 +391,7 @@ final class WindowServicesHost: ObservableObject {
                 content
             }
             .environment(\.window, window)
+            .environment(\.windowServices, self)
             .environment(\.browserContentCornerRadius, cornerRadius)
             .environmentObject(appState)
             .environmentObject(tabManager)
@@ -419,7 +427,6 @@ struct LocalizedEnvironmentWrapper<Content: View>: View {
 }
 
 struct LinoRoot: View {
-    @Environment(\.openWindow) private var openWindow
     @StateObject private var services: WindowServicesHost
 
     init(isPrivate: Bool = false) {
@@ -429,15 +436,5 @@ struct LinoRoot: View {
     var body: some View {
         BrowserShellRepresentable(services: services)
             .ignoresSafeArea(.all)
-            .onReceive(NotificationCenter.default.publisher(for: .openSettingsWindow)) { note in
-                let targetWindow = note.object as? NSWindow
-                if let targetWindow, targetWindow !== services.window {
-                    return
-                }
-                if targetWindow == nil, services.window !== NSApp.keyWindow {
-                    return
-                }
-                openWindow(id: "settings")
-            }
     }
 }

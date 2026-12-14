@@ -36,3 +36,26 @@ struct ConditionallyConcentricRectangle: Shape {
         }
     #endif
 }
+
+extension View {
+    @ViewBuilder
+    func clipConditionallyConcentric(
+        cornerRadius: CGFloat,
+        style: RoundedCornerStyle = .continuous
+    ) -> some View {
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                self.clipShape(
+                    ConcentricRectangle(
+                        corners: .concentric(minimum: .fixed(cornerRadius)),
+                        isUniform: true
+                    )
+                )
+            } else {
+                self.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+            }
+        #else
+            self.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+        #endif
+    }
+}

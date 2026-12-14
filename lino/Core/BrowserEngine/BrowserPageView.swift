@@ -192,7 +192,7 @@ final class BackgroundMediaHostView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        autoresizesSubviews = true
+        autoresizesSubviews = false
         alphaValue = 0.001
         isHidden = true
     }
@@ -222,23 +222,22 @@ final class BackgroundMediaHostView: NSView {
                 continue
             }
             contentView.wantsLayer = true
-            contentView.autoresizingMask = [.width, .height]
+            contentView.autoresizingMask = []
             if contentView.superview !== self {
                 if contentView.superview != nil {
                     contentView.removeFromSuperview()
                 }
                 addSubview(contentView)
             }
-            if contentView.frame != bounds {
-                contentView.frame = bounds
+            if contentView.frame.width < 160 || contentView.frame.height < 90 {
+                let targetWidth = max(320, min(640, bounds.width))
+                let targetHeight = max(180, min(360, bounds.height))
+                contentView.frame = NSRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
             }
         }
     }
 
     override func layout() {
         super.layout()
-        for subview in subviews where subview.frame != bounds {
-            subview.frame = bounds
-        }
     }
 }

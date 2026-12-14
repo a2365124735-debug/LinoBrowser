@@ -91,6 +91,7 @@ class Tab: ObservableObject, Identifiable {
     @Transient var isAgentLiteMode: Bool = false
     @Transient private var headerColorWorkItem: DispatchWorkItem?
     @Transient private var lastFaviconDomain: String?
+    @Transient var savedInteractionState: Any?
     @Transient var navigationState = TabNavigationState()
     @Transient var passwordCoordinator: PasswordAutofillCoordinator?
     @Transient @Published var passwordOverlayState: PasswordAutofillOverlayState?
@@ -172,7 +173,7 @@ class Tab: ObservableObject, Identifiable {
         }
     }
 
-    func setFavicon(preferredURL: URL? = nil) {
+    func setFavicon(preferredURL: URL? = nil, allowNetworkFetch: Bool = true) {
         guard let host = self.url.host else { return }
 
         let lowercased = host.lowercased()
@@ -200,13 +201,17 @@ class Tab: ObservableObject, Identifiable {
         }
 
         let safeDomain = Self.sanitizeFaviconDomain(domain)
-        let saveURL = FileManager.default.faviconDirectory.appendingPathComponent("\(safeDomain).png")
-        if preferredURL == nil, FileManager.default.fileExists(atPath: saveURL.path) {
+        let faviconDir = FileManager.default.faviconDirectory
+        let filename = "\(safeDomain).png"
+        let saveURL = faviconDir.appendingPathComponent(filename)
+        if FaviconService.shared.isSavedFaviconKnownOnDisk(filename: filename, in: faviconDir) {
             if self.faviconLocalFile != saveURL {
                 self.faviconLocalFile = saveURL
             }
             return
         }
+
+        guard allowNetworkFetch else { return }
 
         let envSettings = SettingsStore.shared.environmentSettings(for: container.id)
         let proxyPort: Int? = envSettings.isIsolationEnabled && envSettings.proxyBinding.requiresSingBox
@@ -347,7 +352,9 @@ class Tab: ObservableObject, Identifiable {
         let userScripts = LinoBrowserScripts.userScripts()
             + privacyScripts
             + BrowserEnvironmentScriptBuilder.userScripts(for: envSettings)
-        let targetURL: URL? = deferInitialLoad
+        let restoredState = (!deferInitialLoad && type == .normal) ? savedInteractionState : nil
+        savedInteractionState = nil
+        let targetURL: URL? = (deferInitialLoad || restoredState != nil)
             ? nil
             : ((self.type != .normal ? self.savedURL : nil) ?? self.url)
         let page = engine.makePage(
@@ -372,6 +379,9 @@ class Tab: ObservableObject, Identifiable {
         self.tabManager = tabManager
         self.isWebViewReady = false
         self.setupBrowserPageDelegate(for: page)
+        if let restoredState {
+            page.interactionState = restoredState
+        }
         self.applySavedZoomForCurrentURL(force: true)
         self.syncBackgroundColorFromHex()
         self.isWebViewReady = true
@@ -516,9 +526,10 @@ class Tab: ObservableObject, Identifiable {
         }
     }
 
-    func destroyWebView() {
+    func destroyWebView(preserveInteractionState: Bool = true) {
         headerColorWorkItem?.cancel()
         headerColorWorkItem = nil
+        savedInteractionState = preserveInteractionState ? browserPage?.interactionState : nil
         if let view = browserPage?.contentView, let host = view.superview as? BrowserPageHostView {
             host.detach(contentView: view)
         }
@@ -593,6 +604,7 @@ class Tab: ObservableObject, Identifiable {
 
     func reload() {
         lastAccessedAt = Date()
+        savedInteractionState = nil
         if browserPage == nil, let tabManager, let historyManager, let downloadManager {
             restoreTransientState(
                 historyManager: historyManager,
@@ -707,13 +719,17 @@ class Tab: ObservableObject, Identifiable {
 }
 
 extension FileManager {
-    var faviconDirectory: URL {
-        let dir = urls(for: .cachesDirectory, in: .userDomainMask).first!
+    private static let cachedFaviconDirectory: URL = {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Favicons")
-        if !fileExists(atPath: dir.path) {
-            try? createDirectory(at: dir, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         return dir
+    }()
+
+    var faviconDirectory: URL {
+        Self.cachedFaviconDirectory
     }
 }
 

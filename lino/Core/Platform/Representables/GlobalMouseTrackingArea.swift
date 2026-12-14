@@ -88,6 +88,7 @@ private final class GlobalTrackingStrip: NSView {
     private var trackingArea: NSTrackingArea?
     private var armedMonitor: Any?
     private var isInside = false
+    private var lastEvaluateTimestamp: CFTimeInterval = 0
 
     init(edge: TrackingEdge, padding: CGFloat = 40, slack: CGFloat = 8) {
         self.edge = edge
@@ -114,7 +115,7 @@ private final class GlobalTrackingStrip: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -156,7 +157,12 @@ private final class GlobalTrackingStrip: NSView {
     private func startArmedMonitoring() {
         guard armedMonitor == nil else { return }
         armedMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
-            self?.evaluateArmedHover()
+            guard let self else { return event }
+            let now = CACurrentMediaTime()
+            if now - self.lastEvaluateTimestamp >= 0.016 {
+                self.lastEvaluateTimestamp = now
+                self.evaluateArmedHover(windowPoint: event.locationInWindow, eventWindow: event.window)
+            }
             return event
         }
     }
@@ -171,49 +177,54 @@ private final class GlobalTrackingStrip: NSView {
         }
     }
 
-    private func evaluateArmedHover() {
+    private func evaluateArmedHover(windowPoint: NSPoint? = nil, eventWindow: NSWindow? = nil) {
         guard let window else {
             stopArmedMonitoring(resetHover: true)
             return
         }
+        if let eventWindow, eventWindow !== window {
+            return
+        }
 
-        let mouse = NSEvent.mouseLocation
-        let screenRect = window.convertToScreen(convert(bounds, to: nil))
+        let mouse = windowPoint ?? window.mouseLocationOutsideOfEventStream
+        let windowRect = convert(bounds, to: nil)
         let basePadding = padding
         let offset: CGFloat = -1
+        let isFlippedWindow = false // Window coordinates have origin at bottom-left, matching screen coordinates.
+        _ = isFlippedWindow
 
         let band = switch edge {
         case .left:
             NSRect(
-                x: screenRect.minX - offset - basePadding,
-                y: screenRect.minY - slack,
+                x: windowRect.minX - offset - basePadding,
+                y: windowRect.minY - slack,
                 width: basePadding,
-                height: screenRect.height + 2 * slack
+                height: windowRect.height + 2 * slack
             )
         case .right:
             NSRect(
-                x: screenRect.maxX + offset,
-                y: screenRect.minY - slack,
+                x: windowRect.maxX + offset,
+                y: windowRect.minY - slack,
                 width: basePadding,
-                height: screenRect.height + 2 * slack
+                height: windowRect.height + 2 * slack
             )
         case .top:
             NSRect(
-                x: screenRect.minX - slack,
-                y: screenRect.maxY + offset,
-                width: screenRect.width + 2 * slack,
+                x: windowRect.minX - slack,
+                y: windowRect.maxY + offset,
+                width: windowRect.width + 2 * slack,
                 height: basePadding
             )
         case .bottom:
             NSRect(
-                x: screenRect.minX - slack,
-                y: screenRect.minY - offset - basePadding,
-                width: screenRect.width + 2 * slack,
+                x: windowRect.minX - slack,
+                y: windowRect.minY - offset - basePadding,
+                width: windowRect.width + 2 * slack,
                 height: basePadding
             )
         }
 
-        let effective = screenRect.contains(mouse) || band.contains(mouse)
+        let effective = windowRect.contains(mouse) || band.contains(mouse)
         if !effective {
             stopArmedMonitoring(resetHover: true)
         } else {

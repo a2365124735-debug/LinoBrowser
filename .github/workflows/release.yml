@@ -1,0 +1,238 @@
+name: Release (Unsigned + Sparkle 2 Delta)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (defaults to v<MARKETING_VERSION> from project.yml)"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark as GitHub prerelease (does not update /releases/latest/download/appcast.xml)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  SPARKLE_VERSION: "2.10.1"
+  MAX_DELTAS: "3"
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate secrets, versions, and monotonic build number
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${SPARKLE_PRIVATE_KEY:-}" ]]; then
+            echo "::error::Missing repository secret SPARKLE_PRIVATE_KEY. See docs/release-and-auto-update.md."
+            exit 1
+          fi
+
+          VERSION="$(awk '/^[[:space:]]*MARKETING_VERSION:/ {print $2; exit}' project.yml)"
+          BUILD_NUMBER="$(awk '/^[[:space:]]*CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml)"
+          if [[ -z "$VERSION" || -z "$BUILD_NUMBER" ]]; then
+            echo "::error::Could not parse MARKETING_VERSION / CURRENT_PROJECT_VERSION from project.yml"
+            exit 1
+          fi
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_TAG:-}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="v${VERSION}"
+          fi
+
+          EXPECTED_TAG="v${VERSION}"
+          if [[ "$TAG" != "$EXPECTED_TAG" ]]; then
+            echo "::error::Tag '${TAG}' does not match project.yml MARKETING_VERSION '${VERSION}' (expected '${EXPECTED_TAG}')."
+            exit 1
+          fi
+
+          mkdir -p staging
+
+          # Find up to MAX_DELTAS previous stable releases (excluding current tag for safe reruns)
+          PREV_TAGS="$(gh release list --exclude-drafts --exclude-pre-releases --limit 10 \
+            --json tagName --jq "[.[] | select(.tagName != \"${TAG}\") | .tagName][:${MAX_DELTAS}] | .[]")"
+
+          PREV_LATEST_TAG="$(printf '%s\n' "$PREV_TAGS" | head -n 1 || true)"
+          if [[ -n "$PREV_LATEST_TAG" ]]; then
+            echo "Latest previous stable release: ${PREV_LATEST_TAG}"
+            if gh release download "$PREV_LATEST_TAG" --pattern "appcast.xml" --dir staging/ --clobber; then
+              python3 - "$BUILD_NUMBER" staging/appcast.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          new_build = int(sys.argv[1])
+          tree = ET.parse(sys.argv[2])
+          ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+          versions = [int(el.text.strip()) for el in tree.findall(".//item/sparkle:version", ns) if el.text]
+          if versions:
+              prev_max = max(versions)
+              print(f"Previous max sparkle:version = {prev_max}, new CURRENT_PROJECT_VERSION = {new_build}")
+              if new_build <= prev_max:
+                  print(f"::error::CURRENT_PROJECT_VERSION ({new_build}) must be strictly greater than previous release ({prev_max}) so Sparkle detects the update.")
+                  sys.exit(1)
+          PY
+              rm -f staging/appcast.xml
+            fi
+          else
+            echo "No previous stable releases found — this is the initial release (no deltas yet)."
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "build_number=${BUILD_NUMBER}"
+            echo "tag=${TAG}"
+            echo "dmg_name=Lino-Browser-${VERSION}.dmg"
+            echo "prerelease=${INPUT_PRERELEASE:-false}"
+          } >> "$GITHUB_OUTPUT"
+
+          printf '%s\n' "$PREV_TAGS" > staging/.prev_tags
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Build unsigned (ad-hoc) app and ULMO DMG
+        env:
+          CI: "true"
+        run: |
+          chmod +x scripts/build-unsigned.sh scripts/make-dmg.sh
+          ./scripts/build-unsigned.sh
+
+      - name: Download Sparkle ${{ env.SPARKLE_VERSION }} CLI tools
+        run: |
+          mkdir -p /tmp/sparkle-cli
+          curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz" \
+            | tar -xJ -C /tmp/sparkle-cli
+          /tmp/sparkle-cli/bin/generate_appcast --version || true
+
+      - name: Download previous DMGs and generate delta updates + appcast.xml
+        id: appcast
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          DMG_NAME: ${{ steps.meta.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+
+          cp "build/${DMG_NAME}" "staging/${DMG_NAME}"
+
+          while IFS= read -r prev_tag; do
+            [[ -n "$prev_tag" ]] || continue
+            echo "Downloading previous DMG from ${prev_tag} for delta generation..."
+            gh release download "$prev_tag" --pattern "Lino-Browser-*.dmg" --dir staging/ --clobber || \
+              echo "::warning::Could not download DMG from ${prev_tag}; skipping delta for that release."
+          done < staging/.prev_tags
+          rm -f staging/.prev_tags
+
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle-cli/bin/generate_appcast \
+            --ed-key-file - \
+            --versions "$BUILD_NUMBER" \
+            --maximum-versions 1 \
+            --maximum-deltas "$MAX_DELTAS" \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/" \
+            --full-release-notes-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --link "https://github.com/${GITHUB_REPOSITORY}/releases/latest" \
+            -o staging/appcast.xml \
+            staging/
+
+          # Validate generated appcast.xml and list exact assets belonging to this release
+          python3 - "$BUILD_NUMBER" "$DMG_NAME" "$TAG" staging/appcast.xml > staging/.release_assets <<'PY'
+          import os, sys, urllib.parse, xml.etree.ElementTree as ET
+          build_num, dmg_name, tag, appcast_path = sys.argv[1:5]
+          ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+          ed_sig_attr = f"{{{ns['sparkle']}}}edSignature"
+
+          tree = ET.parse(appcast_path)
+          target_item = None
+          for item in tree.findall(".//item"):
+              v = item.find("sparkle:version", ns)
+              if v is not None and v.text and v.text.strip() == build_num:
+                  target_item = item
+                  break
+
+          if target_item is None:
+              sys.exit(f"appcast.xml is missing item for sparkle:version={build_num}")
+
+          enc = target_item.find("enclosure")
+          if enc is None:
+              sys.exit("Target appcast item has no <enclosure>")
+          if not enc.attrib.get(ed_sig_attr):
+              sys.exit("Target <enclosure> is missing sparkle:edSignature")
+          if not enc.attrib.get("url", "").endswith(f"/{tag}/{dmg_name}"):
+              sys.exit(f"Unexpected enclosure URL: {enc.attrib.get('url')}")
+
+          assets = [f"staging/{dmg_name}", appcast_path]
+          deltas = target_item.findall("./sparkle:deltas/enclosure", ns)
+          print(f"Verified appcast item build={build_num} with {len(deltas)} delta(s).", file=sys.stderr)
+          for d in deltas:
+              if not d.attrib.get(ed_sig_attr):
+                  sys.exit("Delta enclosure is missing sparkle:edSignature")
+              fname = os.path.basename(urllib.parse.urlparse(d.attrib["url"]).path)
+              fpath = os.path.join("staging", fname)
+              if not os.path.isfile(fpath):
+                  sys.exit(f"Referenced delta file not found: {fpath}")
+              size_mb = os.path.getsize(fpath) / (1024 * 1024)
+              print(f"  delta: {fname} ({size_mb:.2f} MB)", file=sys.stderr)
+              assets.append(fpath)
+
+          for a in assets:
+              print(a)
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+
+          ASSETS=()
+          while IFS= read -r asset; do
+            [[ -n "$asset" ]] && ASSETS+=("$asset")
+          done < staging/.release_assets
+
+          echo "Publishing ${#ASSETS[@]} asset(s) to ${TAG}:"
+          printf '  - %s\n' "${ASSETS[@]}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; uploading/replacing assets..."
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            CREATE_ARGS=(
+              release create "$TAG" "${ASSETS[@]}"
+              --title "Lino Browser ${TAG}"
+              --generate-notes
+            )
+            if [[ "$PRERELEASE" == "true" ]]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh "${CREATE_ARGS[@]}"
+          fi

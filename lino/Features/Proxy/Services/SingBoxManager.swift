@@ -22,9 +22,10 @@ final class SingBoxManager {
     private var restartHistory: [UUID: [CFAbsoluteTime]] = [:]
     private var isTerminatingApp = false
     private var didCleanupOrphans = false
-    private let spawnQueue = DispatchQueue(label: "com.vellumbrowser.singbox-spawn", qos: .userInitiated)
+    private var cachedPhysicalInterface: String?
+    private let spawnQueue = DispatchQueue(label: "com.linobrowser.singbox-spawn", qos: .userInitiated)
     private let pathMonitor = NWPathMonitor()
-    private let pathMonitorQueue = DispatchQueue(label: "com.vellumbrowser.singbox-netmon", qos: .utility)
+    private let pathMonitorQueue = DispatchQueue(label: "com.linobrowser.singbox-netmon", qos: .utility)
 
     private init() {
         NotificationCenter.default.addObserver(
@@ -40,9 +41,23 @@ final class SingBoxManager {
             object: nil
         )
         pathMonitor.pathUpdateHandler = { [weak self] _ in
-            self?.reconcileRunningInstances(reason: "networkChanged")
+            guard let self else { return }
+            let iface = self.activePhysicalInterface()
+            self.lock.lock()
+            self.cachedPhysicalInterface = iface
+            self.lock.unlock()
+            self.reconcileRunningInstances(reason: "networkChanged")
         }
         pathMonitor.start(queue: pathMonitorQueue)
+        spawnQueue.async { [weak self] in
+            guard let self else { return }
+            let iface = self.activePhysicalInterface()
+            self.lock.lock()
+            if self.cachedPhysicalInterface == nil {
+                self.cachedPhysicalInterface = iface
+            }
+            self.lock.unlock()
+        }
     }
 
     /// Safely cleans up ONLY truly orphaned sing-box processes (parent PID dead or ppid == 1).
@@ -176,16 +191,17 @@ final class SingBoxManager {
         binding: SpaceProxyBinding,
         savedProxies: [SavedProxyProfile]? = nil
     ) -> Int? {
+        lock.lock()
+        let existing = instances[spaceId]
+        let cachedIface = cachedPhysicalInterface
+        lock.unlock()
+
         let physicalIface: String?
         if case .direct(let bypass) = binding, bypass {
-            physicalIface = activePhysicalInterface()
+            physicalIface = cachedIface ?? existing?.physicalInterface
         } else {
             physicalIface = nil
         }
-
-        lock.lock()
-        let existing = instances[spaceId]
-        lock.unlock()
 
         guard let existing,
               existing.process.isRunning,
@@ -195,21 +211,10 @@ final class SingBoxManager {
             return nil
         }
 
-        if let savedProxies,
-           let expectedFingerprint = try? SingBoxConfigBuilder.buildConfigData(
-               listenPort: 0,
-               binding: binding,
-               savedProxies: savedProxies,
-               physicalInterface: physicalIface
-           ),
-           existing.configFingerprint != expectedFingerprint
-        {
+        if let savedProxies, existing.savedProxies != savedProxies {
             return nil
         }
 
-        guard canConnectLoopback(port: existing.port) else {
-            return nil
-        }
         return existing.port
     }
 

@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 import Foundation
 import Network
 import SwiftData
@@ -387,8 +388,8 @@ struct LinoTests {
         #expect(navScript?.source.contains("hashchange") == true)
         #expect(navScript?.source.contains("watchRemoval") == false)
         #expect(navScript?.source.contains("trackedMediaElements") == true)
-        #expect(navScript?.source.contains("setScrollListener") == true)
-        #expect(navScript?.source.contains("target.closest") == false)
+        #expect(navScript?.source.contains("onPassiveScroll") == true)
+        #expect(navScript?.source.contains("hoverProbeTimer") == true)
     }
 
     @Test @MainActor func profileCookiePolicySkipsRedundantReapplication() async {
@@ -414,7 +415,7 @@ struct LinoTests {
             privacySettings: SpacePrivacySettings()
         )
         weak var weakPage: BrowserPage?
-        do {
+        autoreleasepool {
             let page = BrowserPage(profile: profile, configuration: config, delegate: nil)
             weakPage = page
             let ua = page.customUserAgent ?? ""
@@ -439,7 +440,8 @@ struct LinoTests {
         #expect(first.contains("blockedFontRegex"))
         #expect(first.contains("fontListCache"))
         #expect(first.contains("Function.prototype"))
-        #expect(first.contains("charCodeAt(0)"))
+        #expect(first.contains("'fontFamily'"))
+        #expect(!first.contains("CSSStyleDeclaration.prototype, 'setProperty'"))
         #expect(!first.contains("new RegExp("))
     }
 
@@ -589,6 +591,15 @@ struct LinoTests {
             rootView: OverlayScrimRepresentable(opacity: 0.4) {}
                 .frame(width: 300, height: 200)
         )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = hosting
         hosting.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         hosting.layoutSubtreeIfNeeded()
 
@@ -618,6 +629,15 @@ struct LinoTests {
             }
             .frame(width: 800, height: 600)
         )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = hosting
         hosting.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         hosting.layoutSubtreeIfNeeded()
 
@@ -1839,7 +1859,7 @@ struct LinoTests {
                 continuation.resume(returning: ids ?? [])
             } ?? continuation.resume(returning: [])
         }
-        let prefix = "com.vellumbrowser.adblock.v\(AdBlockMetadata.currentCompilerVersion)."
+        let prefix = "com.linobrowser.adblock.v\(AdBlockMetadata.currentCompilerVersion)."
         let adBlockOnlyMask = AdBlockCategoryMask(privacySettings: adBlockOnly).storageKey
         let withTrackersMask = AdBlockCategoryMask(privacySettings: withTrackers).storageKey
         #expect(storedIdentifiers.contains(where: { $0.hasPrefix("\(prefix)\(adBlockOnlyMask).") }))
@@ -1876,5 +1896,265 @@ struct LinoTests {
             }
         }
         #expect(videoInfoResult == nil || (videoInfoResult is NSNull))
+    }
+
+    @Test @MainActor func historyManagerStoresContainerIDOffMainActorAndBackfillsLegacyRows() async throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let container = TabContainer(name: "Work", emoji: "💼")
+        modelContext.insert(container)
+
+        let legacyEntry = History(
+            url: URL(string: "https://legacy.example.com/guide")!,
+            title: "Legacy Guide",
+            faviconURL: URL(string: "https://legacy.example.com/favicon.ico")!,
+            createdAt: Date().addingTimeInterval(-3600),
+            lastAccessedAt: Date().addingTimeInterval(-3600),
+            visitCount: 1,
+            containerID: nil,
+            container: container
+        )
+        legacyEntry.containerID = nil
+        modelContext.insert(legacyEntry)
+        try modelContext.save()
+
+        let historyManager = HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
+        await historyManager.waitForPendingOperations()
+
+        historyManager.record(
+            title: "Gemini App",
+            url: URL(string: "https://gemini.google.com/app")!,
+            container: container
+        )
+        await historyManager.waitForPendingOperations()
+
+        let modernMatches = await historyManager.searchMatches("gemini", activeContainerId: container.id, limit: 10)
+        #expect(modernMatches.count == 1)
+        #expect(modernMatches.first?.title == "Gemini App")
+
+        let legacyMatches = await historyManager.searchMatches("legacy", activeContainerId: container.id, limit: 10)
+        #expect(legacyMatches.count == 1)
+        #expect(legacyMatches.first?.urlString == "https://legacy.example.com/guide")
+
+        let targetID: UUID? = container.id
+        let persistedModern = try modelContext.fetch(
+            FetchDescriptor<History>(predicate: #Predicate { $0.containerID == targetID })
+        )
+        #expect(persistedModern.count == 2)
+        #expect(persistedModern.allSatisfy { $0.container == nil })
+    }
+
+    @Test @MainActor func tabManagerUpdatesPreviousAccessTimestampAndHonorsBudgetPolicies() async throws {
+        let settings = SettingsStore.shared
+        let originalTimeout = settings.tabAliveTimeout
+        defer { settings.tabAliveTimeout = originalTimeout }
+
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let historyManager = HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
+        let downloadManager = DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
+        let mediaController = MediaController()
+        let tabManager = TabManager(
+            modelContainer: modelContainer,
+            modelContext: modelContext,
+            mediaController: mediaController
+        )
+        tabManager.defaultHistoryManager = historyManager
+        tabManager.defaultDownloadManager = downloadManager
+        let container = try #require(tabManager.activeContainer)
+
+        #expect(TabManager.defaultMaxLiveWebViews >= 8)
+
+        let staleDate = Date().addingTimeInterval(-30 * 60)
+        let flowTab = Tab(
+            url: URL(string: "about:blank")!,
+            title: "Flow",
+            container: container,
+            type: .normal,
+            order: 1,
+            historyManager: historyManager,
+            downloadManager: downloadManager,
+            tabManager: tabManager,
+            isPrivate: true
+        )
+        flowTab.lastAccessedAt = staleDate
+        let geminiTab = Tab(
+            url: URL(string: "about:blank")!,
+            title: "Gemini",
+            container: container,
+            type: .normal,
+            order: 2,
+            historyManager: historyManager,
+            downloadManager: downloadManager,
+            tabManager: tabManager,
+            isPrivate: true
+        )
+        modelContext.insert(flowTab)
+        modelContext.insert(geminiTab)
+        container.tabs.append(contentsOf: [flowTab, geminiTab])
+        defer { tabManager.teardownAllLiveWebViews() }
+
+        tabManager.activateTab(flowTab)
+        flowTab.lastAccessedAt = staleDate
+        tabManager.activateTab(geminiTab)
+        #expect((flowTab.lastAccessedAt ?? .distantPast) > staleDate.addingTimeInterval(60))
+
+        // Recently accessed background tab survives tight normal budget due to active grace window.
+        settings.tabAliveTimeout = 60 * 60
+        tabManager.enforceLiveWebViewBudget(maxLiveCount: 1, containers: [container])
+        #expect(flowTab.isWebViewReady == true)
+
+        // Setting timeout to Never skips normal budget eviction even for older tabs.
+        flowTab.lastAccessedAt = Date().addingTimeInterval(-3600)
+        settings.tabAliveTimeout = 365 * 24 * 60 * 60
+        tabManager.enforceLiveWebViewBudget(maxLiveCount: 1, containers: [container])
+        #expect(flowTab.isWebViewReady == true)
+
+        // Restoring finite timeout allows evicting an aged tab when over budget.
+        settings.tabAliveTimeout = 60 * 60
+        tabManager.enforceLiveWebViewBudget(maxLiveCount: 1, containers: [container])
+        #expect(flowTab.isWebViewReady == false)
+    }
+
+    @Test func isValidURLMatchesDomainsIPsAndRejectsNonHosts() {
+        #expect(isValidURL("localhost"))
+        #expect(isValidURL("localhost:3000/app"))
+        #expect(isValidURL("127.0.0.1"))
+        #expect(isValidURL("https://192.168.1.1/login"))
+        #expect(isValidURL("example.com"))
+        #expect(isValidURL("sub.domain-name.co.uk/path?q=1"))
+        #expect(!isValidURL("hello world"))
+        #expect(!isValidURL("search"))
+        #expect(!isValidURL(".invalid"))
+    }
+
+    @Test @MainActor func tabSearchingServiceRanksInMemoryWithoutSQLiteFetch() throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let container = TabContainer(name: "Main", emoji: "🌐")
+        modelContext.insert(container)
+
+        let older = Tab(
+            url: URL(string: "https://docs.swift.org/guide")!,
+            title: "Swift Guide",
+            container: container,
+            type: .normal,
+            order: 0,
+            isPrivate: true
+        )
+        older.lastAccessedAt = Date().addingTimeInterval(-300)
+
+        let exact = Tab(
+            url: URL(string: "https://swift.org")!,
+            title: "Swift",
+            container: container,
+            type: .normal,
+            order: 1,
+            isPrivate: true
+        )
+        exact.lastAccessedAt = Date().addingTimeInterval(-600)
+
+        let unrelated = Tab(
+            url: URL(string: "https://example.com")!,
+            title: "Example",
+            container: container,
+            type: .normal,
+            order: 2,
+            isPrivate: true
+        )
+        container.tabs.append(contentsOf: [older, exact, unrelated])
+
+        let service = TabSearchingService()
+        let matched = service.search("swift", activeContainer: container, modelContext: modelContext)
+        #expect(matched.map { $0.id } == [exact.id, older.id])
+
+        let emptyMatched = service.search("   ", activeContainer: container, modelContext: modelContext)
+        #expect(emptyMatched.count == 3)
+    }
+
+    @Test @MainActor func sidebarWidthUpdatesDoNotEmitObjectWillChange() {
+        let defaults = UserDefaults.standard
+        let original = defaults.object(forKey: "ui.sidebar.width")
+        defer {
+            if let original {
+                defaults.set(original, forKey: "ui.sidebar.width")
+            } else {
+                defaults.removeObject(forKey: "ui.sidebar.width")
+            }
+        }
+
+        let manager = SidebarManager()
+        var changeCount = 0
+        let cancellable = manager.objectWillChange.sink { _ in
+            changeCount += 1
+        }
+        defer { cancellable.cancel() }
+
+        manager.sidebarWidth = 312
+        manager.sidebarWidth = 340
+        #expect(changeCount == 0)
+        #expect(manager.sidebarWidth == 340)
+    }
+
+    @Test @MainActor func launcherViewModelBatchesSuggestionsWithStableIDs() async throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let historyManager = HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
+        let downloadManager = DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
+        let mediaController = MediaController()
+        let tabManager = TabManager(
+            modelContainer: modelContainer,
+            modelContext: modelContext,
+            mediaController: mediaController
+        )
+        let appState = AppState()
+        let privacyMode = PrivacyMode(isPrivate: true)
+
+        let vm = LauncherViewModel()
+        vm.configure(
+            tabManager: tabManager,
+            historyManager: historyManager,
+            downloadManager: downloadManager,
+            appState: appState,
+            privacyMode: privacyMode,
+            onSubmit: { _ in }
+        )
+
+        var changeEmissions = 0
+        let cancellable = vm.$suggestions.dropFirst().sink { _ in
+            changeEmissions += 1
+        }
+        defer { cancellable.cancel() }
+
+        vm.searchHandler("https://example.com")
+        #expect(changeEmissions == 1)
+        #expect(!vm.suggestions.isEmpty)
+        let firstIDs = vm.suggestions.map(\.id)
+
+        vm.searchHandler("https://example.com")
+        #expect(vm.suggestions.map(\.id) == firstIDs)
+    }
+
+    @Test @MainActor func appDelegateBypassesQuitConfirmationWhenSparkleRelaunchesForUpdate() {
+        let delegate = AppDelegate()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = "Lino"
+        window.orderFront(nil)
+        defer {
+            UpdateService.isRelaunchingForUpdate = false
+            window.close()
+        }
+
+        UpdateService.isRelaunchingForUpdate = false
+        #expect(delegate.applicationShouldTerminate(NSApp) == .terminateLater)
+
+        UpdateService.isRelaunchingForUpdate = true
+        #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
     }
 }

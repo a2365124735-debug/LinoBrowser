@@ -280,17 +280,21 @@ enum BrowserEnvironmentScriptBuilder {
                     if (!Ctor) return null;
                     const proxy = new Proxy(Ctor, {
                         construct(target, args, newTarget) {
-                            const nextArgs = Array.prototype.slice.call(args);
-                            if (nextArgs[0] === undefined) nextArgs[0] = targetLocale;
-                            return Reflect.construct(target, nextArgs, newTarget === proxy ? target : newTarget);
+                            if (args.length === 0) {
+                                return Reflect.construct(target, [targetLocale], newTarget === proxy ? target : newTarget);
+                            }
+                            if (args[0] === undefined) args[0] = targetLocale;
+                            return Reflect.construct(target, args, newTarget === proxy ? target : newTarget);
                         },
                         apply(target, thisArg, args) {
                             if (requiresNew) {
                                 return Reflect.apply(target, thisArg, args);
                             }
-                            const nextArgs = Array.prototype.slice.call(args);
-                            if (nextArgs[0] === undefined) nextArgs[0] = targetLocale;
-                            return Reflect.apply(target, thisArg, nextArgs);
+                            if (args.length === 0) {
+                                return Reflect.apply(target, thisArg, [targetLocale]);
+                            }
+                            if (args[0] === undefined) args[0] = targetLocale;
+                            return Reflect.apply(target, thisArg, args);
                         }
                     });
                     nativeNames.set(proxy, name);
@@ -322,17 +326,19 @@ enum BrowserEnvironmentScriptBuilder {
 
                 const OrigDateTimeFormat = Intl.DateTimeFormat;
                 const prepareDTFArgs = (args) => {
-                    const nextArgs = Array.prototype.slice.call(args);
-                    if (nextArgs[0] === undefined && targetLocale !== undefined) {
-                        nextArgs[0] = targetLocale;
+                    if (args.length === 0) {
+                        return targetLocale !== undefined ? [targetLocale, defaultDTFOpts] : [undefined, defaultDTFOpts];
                     }
-                    const opts = nextArgs[1];
+                    if (args[0] === undefined && targetLocale !== undefined) {
+                        args[0] = targetLocale;
+                    }
+                    const opts = args[1];
                     if (!opts) {
-                        nextArgs[1] = defaultDTFOpts;
+                        args[1] = defaultDTFOpts;
                     } else if (!opts.timeZone) {
-                        nextArgs[1] = Object.assign({}, opts, defaultDTFOpts);
+                        args[1] = Object.assign({}, opts, defaultDTFOpts);
                     }
-                    return nextArgs;
+                    return args;
                 };
                 const PatchedDateTimeFormat = new Proxy(OrigDateTimeFormat, {
                     construct(target, args, newTarget) {
@@ -482,22 +488,10 @@ enum BrowserEnvironmentScriptBuilder {
         }
 
         if fontIsolation {
-            let regexInitJS: String
-            if let literal = precompiledFontRegexLiteral(for: primaryLanguage) {
-                regexInitJS = "const blockedFontRegex = \(literal);"
-            } else {
-                // Language is system default -> resolve dynamically once per frame
-                let forZH = Self.precompiledFontRegexLiteral(excludeZH: true, excludeJA: false, excludeKO: false)
-                let forJA = Self.precompiledFontRegexLiteral(excludeZH: false, excludeJA: true, excludeKO: false)
-                let forKO = Self.precompiledFontRegexLiteral(excludeZH: false, excludeJA: false, excludeKO: true)
-                let forOther = Self.precompiledFontRegexLiteral(excludeZH: false, excludeJA: false, excludeKO: false)
-                regexInitJS = """
-                const primaryLang = (navigator.language || 'en').toLowerCase();
-                const blockedFontRegex = primaryLang.startsWith('zh') ? \(forZH)
-                    : (primaryLang.startsWith('ja') ? \(forJA)
-                    : (primaryLang.startsWith('ko') ? \(forKO) : \(forOther)));
-                """
-            }
+            let resolvedLang = primaryLanguage ?? Locale.preferredLanguages.first
+            let literal = precompiledFontRegexLiteral(for: resolvedLang)
+                ?? Self.precompiledFontRegexLiteral(excludeZH: false, excludeJA: false, excludeKO: false)
+            let regexInitJS = "const blockedFontRegex = \(literal);"
 
             sections.append("""
             // 5. System Font Isolation (precompiled regex literal + fast-path setProperty)

@@ -826,7 +826,7 @@ struct LiveLinoHalfWindowPreview: View {
                     )
                     miniResultRow(
                         icon: "clock",
-                        title: "github.com/the-vellum/browser",
+                        title: "github.com/the-lino/LinoBrowser",
                         meta: "History",
                         highlighted: false,
                         cornerRadius: rowRadius

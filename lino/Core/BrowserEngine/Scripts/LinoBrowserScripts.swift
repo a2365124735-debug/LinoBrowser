@@ -90,6 +90,7 @@ enum LinoBrowserScripts {
         let cachedFaviconHref = null;
         let notifyTimer = null;
         let pendingForce = false;
+        let pendingNotifyDelay = 0;
 
         setTimeout(() => {
             const found = extractFaviconHref();
@@ -101,6 +102,7 @@ enum LinoBrowserScripts {
 
         function flushNotify() {
             notifyTimer = null;
+            pendingNotifyDelay = 0;
             const force = pendingForce;
             pendingForce = false;
             if (force || location.href !== lastHref || document.title !== lastTitle) {
@@ -113,10 +115,14 @@ enum LinoBrowserScripts {
             }
         }
 
-        function notifyChange(force = false) {
+        function notifyChange(force = false, delayMs = 50) {
             if (force) pendingForce = true;
-            if (notifyTimer !== null) return;
-            notifyTimer = setTimeout(flushNotify, 50);
+            if (notifyTimer !== null) {
+                if (delayMs >= pendingNotifyDelay) return;
+                clearTimeout(notifyTimer);
+            }
+            pendingNotifyDelay = delayMs;
+            notifyTimer = setTimeout(flushNotify, delayMs);
         }
 
         const titleObserver = new MutationObserver(() => notifyChange());
@@ -149,7 +155,7 @@ enum LinoBrowserScripts {
         const origReplaceState = history.replaceState;
         history.replaceState = function() {
             const ret = origReplaceState.apply(this, arguments);
-            notifyChange(true);
+            notifyChange(true, 250);
             return ret;
         };
         flushNotify();
@@ -158,6 +164,8 @@ enum LinoBrowserScripts {
         let pendingHoveredHref = '';
         let hoverShowTimer = null;
         let hoverClearTimer = null;
+        let hoverProbeTimer = null;
+        let pendingOverTarget = null;
         let scrollingUntil = 0;
         let lastOverTarget = null;
 
@@ -168,8 +176,8 @@ enum LinoBrowserScripts {
                     clearTimeout(hoverClearTimer);
                     hoverClearTimer = null;
                 }
-                if (next === lastHoveredHref && !hoverShowTimer) return;
                 pendingHoveredHref = next;
+                if (next === lastHoveredHref && !hoverShowTimer) return;
                 if (hoverShowTimer) return;
                 hoverShowTimer = setTimeout(() => {
                     hoverShowTimer = null;
@@ -196,44 +204,64 @@ enum LinoBrowserScripts {
         }
 
         function onPassiveScroll() {
-            // Always arm scroll quiet window — previously scroll listener only attached after
-            // a 35ms hover, so feed scrolling never suppressed mouseover thrash.
             scrollingUntil = performance.now() + 180;
+            if (hoverProbeTimer) {
+                clearTimeout(hoverProbeTimer);
+                hoverProbeTimer = null;
+            }
+            pendingOverTarget = null;
+            lastOverTarget = null;
             if (lastHoveredHref || pendingHoveredHref || hoverShowTimer) {
                 postHover('');
+            }
+        }
+
+        window.addEventListener('scroll', onPassiveScroll, { capture: true, passive: true });
+
+        function flushMouseOver() {
+            hoverProbeTimer = null;
+            const target = pendingOverTarget;
+            pendingOverTarget = null;
+            if (scrollingUntil && performance.now() < scrollingUntil) return;
+            scrollingUntil = 0;
+            if (target === lastOverTarget) return;
+            lastOverTarget = target;
+            if (!target || target.nodeType !== 1) return;
+            if (target === document.body || target === document.documentElement) {
+                if (lastHoveredHref || pendingHoveredHref) postHover('');
+                return;
+            }
+            const anchor = target.closest && target.closest('a[href]');
+            const href = anchor ? anchor.href : '';
+            if (href || lastHoveredHref || pendingHoveredHref) {
+                postHover(href);
             }
         }
 
         function onMouseOver(event) {
             if (!event.isTrusted) return;
             if (scrollingUntil && performance.now() < scrollingUntil) return;
-            scrollingUntil = 0;
-            const target = event.target;
-            if (target === lastOverTarget) return;
-            lastOverTarget = target;
-            if (!target || target.nodeType !== 1) return;
-            if (target === document.body || target === document.documentElement) {
-                if (lastHoveredHref) postHover('');
-                return;
-            }
-            const anchor = target.closest && target.closest('a[href]');
-            const href = anchor ? anchor.href : '';
-            if (href || lastHoveredHref) {
-                postHover(href);
+            pendingOverTarget = event.target;
+            if (!hoverProbeTimer) {
+                hoverProbeTimer = setTimeout(flushMouseOver, 45);
             }
         }
 
         function onMouseOut(event) {
             lastOverTarget = null;
-            if (!lastHoveredHref) return;
+            pendingOverTarget = null;
             const related = event.relatedTarget;
             if (!related || !event.currentTarget.contains(related)) {
-                postHover("");
+                if (hoverProbeTimer) {
+                    clearTimeout(hoverProbeTimer);
+                    hoverProbeTimer = null;
+                }
+                if (lastHoveredHref || pendingHoveredHref) {
+                    postHover("");
+                }
             }
         }
 
-        window.addEventListener('scroll', onPassiveScroll, { capture: true, passive: true });
-        window.addEventListener('wheel', onPassiveScroll, { capture: true, passive: true });
         document.addEventListener('mouseover', onMouseOver, { capture: true, passive: true });
         document.addEventListener('mouseout', onMouseOut, { capture: true, passive: true });
     })();
@@ -326,8 +354,8 @@ enum LinoBrowserScripts {
             return false;
         };
 
-        const stateFrom = (element) => {
-            const hasVideo = isVideoElement(element);
+        const stateFrom = (element, knownHasVideo) => {
+            const hasVideo = knownHasVideo !== undefined ? knownHasVideo : isVideoElement(element);
             return {
                 type: 'state',
                 wasPlayed: element && element.__linoWasPlayed,
@@ -350,9 +378,16 @@ enum LinoBrowserScripts {
             }
         }
 
+        function hasAnyPlayingTrackedMedia() {
+            for (const el of trackedMediaElements) {
+                if (el.isConnected && !el.paused) return true;
+            }
+            return false;
+        }
+
         function scheduleRemovalCheck() {
-            if (removalCheckTimer !== null || trackedMediaElements.size === 0) return;
-            removalCheckTimer = setTimeout(checkRemovedMedia, 1500);
+            if (removalCheckTimer !== null || !hasAnyPlayingTrackedMedia()) return;
+            removalCheckTimer = setTimeout(checkRemovedMedia, 2000);
         }
 
         function checkRemovedMedia() {
@@ -360,19 +395,22 @@ enum LinoBrowserScripts {
             if (trackedMediaElements.size === 0) {
                 return;
             }
+            let anyPlaying = false;
             for (const element of trackedMediaElements) {
                 if (!element.isConnected) {
                     trackedMediaElements.delete(element);
                     post({ type: 'removed' });
+                } else if (!element.paused) {
+                    anyPlaying = true;
                 }
             }
-            if (trackedMediaElements.size > 0) {
+            if (anyPlaying) {
                 scheduleRemovalCheck();
             }
         }
 
         function trackPlayedMedia(element) {
-            if (!element || trackedMediaElements.has(element)) return;
+            if (!element) return;
             trackedMediaElements.add(element);
             scheduleRemovalCheck();
         }
@@ -380,21 +418,25 @@ enum LinoBrowserScripts {
         function attach(element) {
             if (!element || element.__linoAttached) return;
             element.__linoAttached = true;
-            const update = () => post(stateFrom(element));
+            const update = (knownHasVideo) => post(stateFrom(element, knownHasVideo));
             element.addEventListener('play', () => {
-                if (!isEligibleMediaElement(element)) return;
+                const isVideo = element.tagName === 'VIDEO';
+                const eligible = isVideo ? !isDecorativeVideo(element) : isEligibleMediaElement(element);
+                if (!eligible) return;
                 element.__linoWasPlayed = true;
                 trackPlayedMedia(element);
-                update();
+                update(isVideo);
                 caps();
             });
             element.addEventListener('pause', () => {
                 if (!element.__linoWasPlayed) return;
                 update();
+                if (!hasAnyPlayingTrackedMedia()) stopRemovalCheck();
             });
             element.addEventListener('ended', () => {
                 if (!element.__linoWasPlayed) return;
                 post({ type: 'ended' });
+                if (!hasAnyPlayingTrackedMedia()) stopRemovalCheck();
             });
             element.addEventListener('loadedmetadata', () => {
                 if (!element.__linoWasPlayed && !(!element.paused && isEligibleMediaElement(element))) return;
@@ -451,8 +493,12 @@ enum LinoBrowserScripts {
         // One-time initial check for already-present media elements
         const initialMedia = document.querySelectorAll('video, audio');
         if (initialMedia.length > 0) {
-            initialMedia.forEach(attach);
-            caps();
+            let anyEligible = false;
+            initialMedia.forEach((el) => {
+                attach(el);
+                if (el.__linoWasPlayed) anyEligible = true;
+            });
+            if (anyEligible) caps();
         }
 
         const linoMediaAPI = {
@@ -583,6 +629,22 @@ enum LinoBrowserScripts {
             try {
                 function parseColor(raw) {
                     if (!raw || raw === 'transparent') return null;
+                    if (raw.charCodeAt(0) === 35) {
+                        const hex = raw.slice(1);
+                        if (hex.length === 3 || hex.length === 4) {
+                            const r = parseInt(hex[0] + hex[0], 16);
+                            const g = parseInt(hex[1] + hex[1], 16);
+                            const b = parseInt(hex[2] + hex[2], 16);
+                            const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) : 255;
+                            if (!isNaN(r) && !isNaN(g) && !isNaN(b) && a >= 25) return { r, g, b };
+                        } else if (hex.length === 6 || hex.length === 8) {
+                            const r = parseInt(hex.slice(0, 2), 16);
+                            const g = parseInt(hex.slice(2, 4), 16);
+                            const b = parseInt(hex.slice(4, 6), 16);
+                            const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) : 255;
+                            if (!isNaN(r) && !isNaN(g) && !isNaN(b) && a >= 25) return { r, g, b };
+                        }
+                    }
                     const m = raw.match(/^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)$/i);
                     if (m) {
                         const a = m[4] !== undefined ? parseFloat(m[4]) : 1;

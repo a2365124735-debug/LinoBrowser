@@ -5,9 +5,7 @@ set -euo pipefail
 
 candidates=(
   "/Applications/Lino.app"
-  "/Applications/Vellum.app"
   "$HOME/Applications/Lino.app"
-  "$HOME/Applications/Vellum.app"
 )
 
 app=""

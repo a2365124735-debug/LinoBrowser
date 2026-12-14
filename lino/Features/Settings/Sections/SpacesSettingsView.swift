@@ -168,9 +168,16 @@ struct SpacesSettingsView: View {
                                     size: .sm,
                                     isDisabled: completedClearActions.contains(.history(container.id))
                                 ) {
-                                    if clearHistory(for: container) {
-                                        completedClearActions.insert(.history(container.id))
-                                        toastManager.show(L10n.string("History cleared"), icon: .system("trash"))
+                                    let containerId = container.id
+                                    let modelContainer = modelContext.container
+                                    Task {
+                                        if await HistoryManager.clearHistory(
+                                            for: containerId,
+                                            modelContainer: modelContainer
+                                        ) {
+                                            completedClearActions.insert(.history(containerId))
+                                            toastManager.show(L10n.string("History cleared"), icon: .system("trash"))
+                                        }
                                     }
                                 }
                             }
@@ -193,29 +200,6 @@ struct SpacesSettingsView: View {
         }
         .onAppear {
             if selectedContainerId == nil { selectedContainerId = containers.first?.id }
-        }
-    }
-
-    private func clearHistory(for container: TabContainer) -> Bool {
-        let containerId = container.id
-        let batchSize = 400
-        do {
-            while true {
-                var descriptor = FetchDescriptor<History>(
-                    predicate: #Predicate { $0.container?.id == containerId }
-                )
-                descriptor.fetchLimit = batchSize
-                let batch = try modelContext.fetch(descriptor)
-                if batch.isEmpty { break }
-                for history in batch {
-                    modelContext.delete(history)
-                }
-                try modelContext.save()
-            }
-            return true
-        } catch {
-            print("Failed to clear history for container \(container.id): \(error.localizedDescription)")
-            return false
         }
     }
 

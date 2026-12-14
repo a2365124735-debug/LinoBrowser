@@ -1,6 +1,7 @@
 import AppKit
 @testable import Lino
 import Testing
+import WebKit
 
 @MainActor
 struct BrowserPageHostViewTests {
@@ -160,6 +161,133 @@ struct BrowserPageHostViewTests {
         // Switching back to the hidden sibling lazily resizes it to the new host bounds
         host.host(contentView: first)
         #expect(first.frame == host.bounds)
+    }
+
+    @Test func webKitPerformanceFeatureTuningAppliesDesiredFlags() {
+        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["LayerBasedSVGEngineEnabled"] == nil)
+        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["AggressiveTileRetentionEnabled"] == nil)
+        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["PreferPageRenderingUpdatesNear60FPSEnabled"] == nil)
+
+        let prefs = WKPreferences()
+        WebKitPerformanceFeatureTuning.apply(to: prefs)
+        let values = WebKitPerformanceFeatureTuning.currentValues(on: prefs)
+        // When the system exposes a desired feature key, it must be forced off — empty map is OK
+        // (older WebKit), but a present key that stayed true means apply() silently failed.
+        for (key, desired) in WebKitPerformanceFeatureTuning.desiredFeatures {
+            if let value = values[key] {
+                #expect(value == desired, "feature \(key) should be \(desired)")
+            }
+        }
+    }
+
+    @Test func navigationScriptAvoidsHoverRAFAndDebouncesReplaceState() {
+        let navScript = LinoBrowserScripts.userScripts().first(where: { $0.name == "lino-navigation" })
+        #expect(navScript != nil)
+        let source = navScript?.source ?? ""
+        #expect(source.contains("hoverProbeTimer"))
+        #expect(!source.contains("hoverRafId"))
+        #expect(source.contains("notifyChange(true, 250)"))
+    }
+
+    @Test func mainWindowEnablesMouseMovedWithoutRootHostingWrapperAndRoutesClicks() async throws {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        let services = WindowServicesHost(isPrivate: true)
+        let shell = BrowserShellViewController(services: services)
+        let window = WindowFactory.makeMainWindow(
+            contentViewController: shell,
+            size: CGSize(width: 1200, height: 800),
+            minSize: NSSize(width: 500, height: 360)
+        )
+        defer { window.close() }
+        try await Task.sleep(nanoseconds: 250_000_000)
+
+        #expect(window.acceptsMouseMovedEvents)
+        #expect(window.contentViewController === shell)
+        #expect(window.minSize == NSSize(width: 500, height: 360))
+        // Window root must not be wrapped in SwiftUI NSHostingView (which adds FocusTapGestureRecognizer).
+        #expect(window.contentView?.gestureRecognizers.isEmpty == true)
+
+        let tab = try #require(services.tabManager.openTab(
+            url: URL(string: "data:text/html,ok")!,
+            historyManager: services.historyManager,
+            downloadManager: services.downloadManager,
+            focusAfterOpening: true,
+            isPrivate: true
+        ))
+        try await Task.sleep(nanoseconds: 250_000_000)
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        let pageView = try #require(tab.browserPage?.contentView as? WKWebView)
+        // AppKit gesture deferrals (WKPressGestureRecognizer / WKPointerTracking / WKMouseTracking)
+        // must stay disabled so clicks and hover route via NSResponder (production suppress path).
+        #expect(WebKitAppKitGestureSuppression.enabledDeferringClickGestures(on: pageView).isEmpty)
+        let cv = try #require(window.contentView)
+        for point in [NSPoint(x: 360, y: 120), NSPoint(x: 600, y: 400), NSPoint(x: 950, y: 650)] {
+            let hit = cv.hitTest(point)
+            #expect(hit === pageView || hit?.isDescendant(of: pageView) == true)
+        }
+
+        // Verify mouseMoved, 120ms trackpad click with 2px micro-jitter, and hover reach WKWebView directly.
+        let html = """
+        <!doctype html><html><body style="margin:0;height:100vh">
+        <style>.tile:hover{background:#888}</style>
+        <div id="grid" style="display:grid;grid-template-columns:repeat(4,1fr);height:100%"></div>
+        <script>
+        window.__moves = 0; window.__clicks = 0; window.__maxDt = 0;
+        const grid = document.getElementById('grid');
+        for (let i = 0; i < 8; i++) {
+            const d = document.createElement('div');
+            d.className = 'tile';
+            let downAt = 0;
+            d.addEventListener('pointerdown', () => { downAt = performance.now(); });
+            d.addEventListener('pointerup', () => { window.__maxDt = Math.max(window.__maxDt, performance.now() - downAt); });
+            d.addEventListener('click', () => window.__clicks++);
+            grid.appendChild(d);
+        }
+        document.addEventListener('pointermove', () => window.__moves++);
+        </script></body></html>
+        """
+        pageView.loadHTMLString(html, baseURL: URL(string: "https://example.com"))
+        var ready = false
+        for _ in 0..<160 {
+            if let ok = try? await pageView.evaluateJavaScript("typeof window.__moves === 'number'") as? Bool, ok {
+                ready = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try #require(ready)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        for i in 0..<6 {
+            let pt = NSPoint(x: 340 + CGFloat((i % 3) * 220), y: 150 + CGFloat((i / 3) * 240))
+            if let ev = NSEvent.mouseEvent(with: .mouseMoved, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: i + 1, clickCount: 0, pressure: 0) {
+                NSApp.sendEvent(ev)
+            }
+            try await Task.sleep(nanoseconds: 8_000_000)
+            if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 100 + i * 3, clickCount: 1, pressure: 1) {
+                NSApp.sendEvent(down)
+            }
+            try await Task.sleep(nanoseconds: i == 0 ? 60_000_000 : 8_000_000)
+            if i == 0, let drag = NSEvent.mouseEvent(with: .leftMouseDragged, location: NSPoint(x: pt.x + 2, y: pt.y + 1), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 100 + i * 3 + 1, clickCount: 1, pressure: 1) {
+                NSApp.sendEvent(drag)
+                try await Task.sleep(nanoseconds: 60_000_000)
+            }
+            if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: i == 0 ? NSPoint(x: pt.x + 2, y: pt.y + 1) : pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 100 + i * 3 + 2, clickCount: 1, pressure: 0) {
+                NSApp.sendEvent(up)
+            }
+            try await Task.sleep(nanoseconds: 8_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let moves = (try? await pageView.evaluateJavaScript("window.__moves") as? Int) ?? 0
+        let clicks = (try? await pageView.evaluateJavaScript("window.__clicks") as? Int) ?? 0
+        let hovered = (try? await pageView.evaluateJavaScript("document.querySelectorAll('.tile:hover').length") as? Int) ?? 0
+        let maxDt = (try? await pageView.evaluateJavaScript("window.__maxDt") as? Double) ?? 9999
+        #expect(moves >= 4)
+        #expect(clicks == 6)
+        #expect(hovered == 1)
+        #expect(maxDt < 300)
     }
 
     private func makeHost() -> BrowserPageHostView {

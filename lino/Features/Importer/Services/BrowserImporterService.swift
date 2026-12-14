@@ -5,7 +5,7 @@ import SQLite3
 import SwiftData
 import UniformTypeIdentifiers
 
-private let logger = Logger(subsystem: "com.vellumbrowser.lino", category: "BrowserImporterService")
+private let logger = Logger(subsystem: "com.linobrowser.lino", category: "BrowserImporterService")
 
 final class BrowserImporterService {
     static let shared = BrowserImporterService()
@@ -380,10 +380,11 @@ final class BrowserImporterService {
         guard !items.isEmpty else { return (0, 0) }
 
         let containerId = container.id
+        let targetID: UUID? = containerId
         let existing = (try? context.fetch(
             FetchDescriptor<History>(
                 predicate: #Predicate { history in
-                    history.container?.id == containerId
+                    history.containerID == targetID || history.container?.id == containerId
                 }
             )
         )) ?? []
@@ -410,9 +411,13 @@ final class BrowserImporterService {
                 createdAt: item.lastAccessedAt,
                 lastAccessedAt: item.lastAccessedAt,
                 visitCount: max(item.visitCount, 1),
-                container: container
+                containerID: containerId,
+                container: nil
             ))
             imported += 1
+            if imported % 500 == 0 {
+                try context.save()
+            }
             await onStep?(1)
         }
 

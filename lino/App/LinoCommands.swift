@@ -12,11 +12,23 @@ struct LinoCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Window") { openWindow(id: "normal") }
-                .keyboardShortcut(KeyboardShortcuts.Window.new.keyboardShortcut)
+            Button("New Window") {
+                if let appDelegate = NSApp.delegate as? AppDelegate {
+                    appDelegate.openNewBrowserWindow(isPrivate: false)
+                } else {
+                    openWindow(id: "normal")
+                }
+            }
+            .keyboardShortcut(KeyboardShortcuts.Window.new.keyboardShortcut)
 
-            Button("New Private Window") { openWindow(id: "private") }
-                .keyboardShortcut(KeyboardShortcuts.Window.newPrivate.keyboardShortcut)
+            Button("New Private Window") {
+                if let appDelegate = NSApp.delegate as? AppDelegate {
+                    appDelegate.openNewBrowserWindow(isPrivate: true)
+                } else {
+                    openWindow(id: "private")
+                }
+            }
+            .keyboardShortcut(KeyboardShortcuts.Window.newPrivate.keyboardShortcut)
 
             Button("New Tab") {
                 NotificationCenter.default.post(name: .showLauncher, object: NSApp.keyWindow)
@@ -205,10 +217,7 @@ struct LinoCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Lino") { showAboutWindow() }
             Button("Check for Updates") {
-                NotificationCenter.default.post(
-                    name: .checkForUpdates,
-                    object: NSApp.keyWindow
-                )
+                UpdateService.shared.checkForUpdates()
             }
         }
 
@@ -248,7 +257,7 @@ struct LinoCommands: Commands {
 
         \(L10n.string("Fast, secure, and beautiful browser built for macOS."))
 
-        © 2025 Lino Browser
+        © 2026 Lino Browser
         """
         alert.alertStyle = .informational
         alert.addButton(withTitle: L10n.string("OK"))

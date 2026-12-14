@@ -62,40 +62,44 @@ class LauncherViewModel: ObservableObject {
         let requestID = nextAutoSuggestionRequestID()
 
         // Immediately surface instant primary suggestions (Open URL / Search) so Return works with 0ms lag
-        suggestions = []
-        appendOpenURLSuggestionIfNeeded(text)
-        appendSearchWithDefaultEngineSuggestion(text)
-        appendAISuggestionsIfNeeded(text)
-        focusedElement = suggestions.first?.id ?? UUID()
+        var immediate: [LauncherSuggestion] = []
+        appendOpenURLSuggestionIfNeeded(text, into: &immediate)
+        appendSearchWithDefaultEngineSuggestion(text, into: &immediate)
+        appendAISuggestionsIfNeeded(text, into: &immediate)
+        suggestions = immediate
+        focusedElement = immediate.first?.id ?? UUID()
 
-        // Debounce SwiftData history + tab queries slightly during rapid typing
+        // Debounce history + tab queries slightly during rapid typing
         localSearchTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 65_000_000)
             guard let self, !Task.isCancelled, self.autoSuggestionRequestID == requestID else { return }
 
-            let histories = historyManager.search(
+            let histories = await historyManager.searchMatches(
                 text,
                 activeContainerId: tabManager.activeContainer?.id ?? UUID(),
-                limit: 30
+                limit: 8
             )
+            guard !Task.isCancelled, self.autoSuggestionRequestID == requestID else { return }
             let tabs = tabManager.search(text)
 
             var rebuilt: [LauncherSuggestion] = []
             let previous = self.suggestions
-            self.suggestions = []
             var itemsCount = 0
-            self.appendOpenTabs(tabs, itemsCount: &itemsCount)
-            self.appendOpenURLSuggestionIfNeeded(text)
-            self.appendSearchWithDefaultEngineSuggestion(text)
+            self.appendOpenTabs(tabs, itemsCount: &itemsCount, into: &rebuilt)
+            self.appendOpenURLSuggestionIfNeeded(text, into: &rebuilt)
+            self.appendSearchWithDefaultEngineSuggestion(text, into: &rebuilt)
 
-            let insertIndex = self.suggestions.count
+            let insertIndex = rebuilt.count
             self.requestAutoSuggestions(text, insertAt: insertIndex, requestID: requestID)
 
-            self.appendHistorySuggestions(histories, itemsCount: &itemsCount)
-            self.appendAISuggestionsIfNeeded(text)
-            rebuilt = self.suggestions
+            self.appendHistorySuggestions(histories, itemsCount: &itemsCount, into: &rebuilt)
+            self.appendAISuggestionsIfNeeded(text, into: &rebuilt)
+            self.suggestions = rebuilt
             if !rebuilt.isEmpty {
-                self.focusedElement = rebuilt.first?.id ?? previous.first?.id ?? UUID()
+                let currentFocusedStillExists = rebuilt.contains { $0.id == self.focusedElement }
+                if !currentFocusedStillExists {
+                    self.focusedElement = rebuilt.first?.id ?? previous.first?.id ?? UUID()
+                }
             }
         }
     }
@@ -145,8 +149,10 @@ class LauncherViewModel: ObservableObject {
     private func createAISuggestion(engineName: SearchEngineID, query: String? = nil)
         -> LauncherSuggestion
     {
+        let stableID = LauncherSuggestion.stableID(namespace: "ai", key: engineName.rawValue)
         guard let engine = searchEngineService.getSearchEngine(engineName) else {
             return LauncherSuggestion(
+                id: stableID,
                 type: .aiChat,
                 title: query ?? engineName.rawValue,
                 name: engineName.rawValue,
@@ -155,6 +161,7 @@ class LauncherViewModel: ObservableObject {
         }
 
         return LauncherSuggestion(
+            id: stableID,
             type: .aiChat,
             title: query ?? engine.name,
             name: engine.name,
@@ -185,15 +192,16 @@ class LauncherViewModel: ObservableObject {
         )
     }
 
-    private func appendOpenTabs(_ tabs: [Tab], itemsCount: inout Int) {
+    private func appendOpenTabs(_ tabs: [Tab], itemsCount: inout Int, into target: inout [LauncherSuggestion]) {
         guard let tabManager, let historyManager, let downloadManager, let privacyMode else {
             return
         }
         for tab in tabs {
             if tab.id == tabManager.activeTab?.id { continue }
             if itemsCount >= 2 { break }
-            suggestions.append(
+            target.append(
                 LauncherSuggestion(
+                    id: tab.id,
                     type: .openedTab,
                     title: tab.title,
                     url: tab.url,
@@ -216,7 +224,7 @@ class LauncherViewModel: ObservableObject {
         }
     }
 
-    private func appendOpenURLSuggestionIfNeeded(_ text: String) {
+    private func appendOpenURLSuggestionIfNeeded(_ text: String, into target: inout [LauncherSuggestion]) {
         guard let tabManager, let historyManager, let privacyMode else {
             return
         }
@@ -231,8 +239,9 @@ class LauncherViewModel: ObservableObject {
         }
         guard let url = finalURL else { return }
         let navigateCurrent = self.navigateInCurrentTab
-        suggestions.append(
+        target.append(
             LauncherSuggestion(
+                id: LauncherSuggestion.stableID(namespace: "open-url", key: url.absoluteString),
                 type: .suggestedLink,
                 title: text,
                 url: url,
@@ -251,13 +260,14 @@ class LauncherViewModel: ObservableObject {
         )
     }
 
-    private func appendSearchWithDefaultEngineSuggestion(_ text: String) {
+    private func appendSearchWithDefaultEngineSuggestion(_ text: String, into target: inout [LauncherSuggestion]) {
         guard let tabManager else { return }
         let containerId = tabManager.activeContainer?.id
         let searchEngine = searchEngineService.getDefaultSearchEngine(for: containerId)
         let engineName = searchEngine?.name ?? "Google"
-        suggestions.append(
+        target.append(
             LauncherSuggestion(
+                id: LauncherSuggestion.stableID(namespace: "default-search", key: engineName),
                 type: .suggestedQuery,
                 title: "\(text) - \(engineName)",
                 action: { [weak self] in self?.onSubmit?(nil) }
@@ -285,25 +295,30 @@ class LauncherViewModel: ObservableObject {
                         return
                     }
 
+                    var updated = self.suggestions
                     var localCount = 0
-                    var existingTitles = Set(self.suggestions.map(\.title))
+                    var existingTitles = Set(updated.map(\.title))
                     for searchSuggestion in searchSuggestions {
                         if localCount == 3 { break }
                         if existingTitles.contains(searchSuggestion) { continue }
 
                         let insertIndex = insertAt + localCount
                         let suggestion = LauncherSuggestion(
+                            id: LauncherSuggestion.stableID(namespace: "autosuggest", key: searchSuggestion),
                             type: .suggestedQuery,
                             title: searchSuggestion,
                             action: { [weak self] in self?.onSubmit?(searchSuggestion) }
                         )
-                        if insertIndex <= self.suggestions.count {
-                            self.suggestions.insert(suggestion, at: insertIndex)
+                        if insertIndex <= updated.count {
+                            updated.insert(suggestion, at: insertIndex)
                         } else {
-                            self.suggestions.append(suggestion)
+                            updated.append(suggestion)
                         }
                         existingTitles.insert(searchSuggestion)
                         localCount += 1
+                    }
+                    if localCount > 0 {
+                        self.suggestions = updated
                     }
                 }
             }
@@ -321,13 +336,14 @@ class LauncherViewModel: ObservableObject {
         debouncer.cancel()
     }
 
-    private func appendHistorySuggestions(_ histories: [History], itemsCount: inout Int) {
+    private func appendHistorySuggestions(_ histories: [HistoryMatch], itemsCount: inout Int, into target: inout [LauncherSuggestion]) {
         guard let tabManager, let historyManager, let privacyMode else { return }
         let navigateCurrent = self.navigateInCurrentTab
         for history in histories {
             if itemsCount >= 5 { break }
-            suggestions.append(
+            target.append(
                 LauncherSuggestion(
+                    id: history.id,
                     type: .suggestedLink,
                     title: history.title,
                     url: history.url,
@@ -350,12 +366,12 @@ class LauncherViewModel: ObservableObject {
         }
     }
 
-    private func appendAISuggestionsIfNeeded(_ text: String) {
+    private func appendAISuggestionsIfNeeded(_ text: String, into target: inout [LauncherSuggestion]) {
         guard isAISuitableQuery(text) else { return }
-        suggestions.append(createAISuggestion(engineName: .grok, query: text))
-        suggestions.append(createAISuggestion(engineName: .chatgpt, query: text))
-        suggestions.append(createAISuggestion(engineName: .claude, query: text))
-        suggestions.append(createAISuggestion(engineName: .gemini, query: text))
+        target.append(createAISuggestion(engineName: .grok, query: text))
+        target.append(createAISuggestion(engineName: .chatgpt, query: text))
+        target.append(createAISuggestion(engineName: .claude, query: text))
+        target.append(createAISuggestion(engineName: .gemini, query: text))
     }
 
     private func isAISuitableQuery(_ query: String) -> Bool {

@@ -125,6 +125,7 @@ struct LauncherView: View {
                 text: $input,
                 match: $match,
                 isFocused: $isTextFieldFocused,
+                autoFocus: !isEmbeddedHomeLauncher,
                 onTabPress: onTabPress,
                 onSubmit: onSubmit,
                 viewModel: viewModel

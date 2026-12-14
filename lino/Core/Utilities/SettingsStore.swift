@@ -407,7 +407,7 @@ class SettingsStore: ObservableObject {
     }
 
     init() {
-        autoUpdateEnabled = defaults.bool(forKey: autoUpdateKey)
+        autoUpdateEnabled = defaults.object(forKey: autoUpdateKey) as? Bool ?? true
         hasCompletedOnboarding = defaults.bool(forKey: hasCompletedOnboardingKey)
         let defaultWebInspectorEnabled = false
         webInspectorEnabled = defaults.object(forKey: webInspectorEnabledKey) as? Bool ?? defaultWebInspectorEnabled

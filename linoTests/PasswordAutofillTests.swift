@@ -169,7 +169,7 @@ struct PasswordAutofillTests {
 
     @Test func cachesAuthenticationForFiveMinutesAndInvalidatesOnLock() async {
         let service = PasswordManagerService(
-            serviceName: "com.vellumbrowser.tests.auth.\(UUID().uuidString)",
+            serviceName: "com.linobrowser.tests.auth.\(UUID().uuidString)",
             preload: false
         )
         var currentDate = Date(timeIntervalSince1970: 1_700_000_000)
@@ -208,7 +208,7 @@ struct PasswordAutofillTests {
     // MARK: - Isolated Keychain CRUD, Space Isolation, and CSV Import/Export
 
     @Test func keychainsCRUDAndSpaceIsolationAndCSVImportExport() throws {
-        let serviceName = "com.vellumbrowser.tests.vault.\(UUID().uuidString)"
+        let serviceName = "com.linobrowser.tests.vault.\(UUID().uuidString)"
         let service = PasswordManagerService(serviceName: serviceName, preload: false)
         let spaceA = UUID()
         let spaceB = UUID()
@@ -349,7 +349,7 @@ struct PasswordAutofillTests {
 
     @Test @MainActor func stitchesTwoStepLoginAndTriggersSavePopoverState() throws {
         let service = PasswordManagerService(
-            serviceName: "com.vellumbrowser.tests.twostep.\(UUID().uuidString)",
+            serviceName: "com.linobrowser.tests.twostep.\(UUID().uuidString)",
             preload: false
         )
         defer {
@@ -444,7 +444,7 @@ struct PasswordAutofillTests {
         defer { server.stop() }
 
         let service = PasswordManagerService(
-            serviceName: "com.vellumbrowser.tests.e2e.\(UUID().uuidString)",
+            serviceName: "com.linobrowser.tests.e2e.\(UUID().uuidString)",
             preload: false
         )
         defer {

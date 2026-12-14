@@ -10,8 +10,9 @@ final class FaviconService: ObservableObject {
         let image: NSImage
         let data: Data
         let sourceURL: URL
-        let averageColor: Color
     }
+
+    private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
     private let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -37,6 +38,9 @@ final class FaviconService: ObservableObject {
     private var colorCache: [String: Color] = [:]
     private var sourceURLCache: [String: URL] = [:]
     private var inFlightTasks: [String: Task<FetchedPayload?, Never>] = [:]
+    private var scopedSessions: [String: URLSession] = [:]
+    private var savedFaviconFilenames: Set<String>?
+    private var isLoadingSavedFilenames = false
 
     private static let linkTagRegex = try? NSRegularExpression(
         pattern: #"<link\b[^>]*>"#,
@@ -157,6 +161,14 @@ final class FaviconService: ObservableObject {
         if !isPrivate, socks5Port == nil {
             return (session, false)
         }
+        let key = "\(isPrivate)|\(socks5Port ?? 0)"
+        stateLock.lock()
+        if let existing = scopedSessions[key] {
+            stateLock.unlock()
+            return (existing, false)
+        }
+        stateLock.unlock()
+
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 12
@@ -168,7 +180,16 @@ final class FaviconService: ObservableObject {
                 kCFNetworkProxiesSOCKSPort as String: socks5Port
             ]
         }
-        return (URLSession(configuration: config), true)
+        let created = URLSession(configuration: config)
+        stateLock.lock()
+        if let existing = scopedSessions[key] {
+            stateLock.unlock()
+            created.finishTasksAndInvalidate()
+            return (existing, false)
+        }
+        scopedSessions[key] = created
+        stateLock.unlock()
+        return (created, false)
     }
 
     private func deduplicatedFetchTask(
@@ -211,11 +232,52 @@ final class FaviconService: ObservableObject {
         return task
     }
 
+    /// Non-blocking disk-cache check backed by an asynchronously populated filename set.
+    func isSavedFaviconKnownOnDisk(filename: String, in directory: URL) -> Bool {
+        stateLock.lock()
+        if let savedFaviconFilenames {
+            let exists = savedFaviconFilenames.contains(filename)
+            stateLock.unlock()
+            return exists
+        }
+        let shouldStartLoad = !isLoadingSavedFilenames
+        if shouldStartLoad {
+            isLoadingSavedFilenames = true
+        }
+        stateLock.unlock()
+
+        if shouldStartLoad {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                let set = Set(names)
+                guard let self else { return }
+                self.stateLock.lock()
+                if self.savedFaviconFilenames == nil {
+                    self.savedFaviconFilenames = set
+                } else {
+                    self.savedFaviconFilenames?.formUnion(set)
+                }
+                self.isLoadingSavedFilenames = false
+                self.stateLock.unlock()
+            }
+        }
+        return false
+    }
+
+    func markSavedFaviconOnDisk(filename: String) {
+        stateLock.lock()
+        if savedFaviconFilenames == nil {
+            savedFaviconFilenames = [filename]
+        } else {
+            savedFaviconFilenames?.insert(filename)
+        }
+        stateLock.unlock()
+    }
+
     private func storePayload(_ payload: FetchedPayload?, for domain: String) {
         guard let payload else { return }
         cache.setObject(payload.image, forKey: domain as NSString)
         stateLock.lock()
-        colorCache[domain] = payload.averageColor
         sourceURLCache[domain] = payload.sourceURL
         stateLock.unlock()
     }
@@ -265,17 +327,30 @@ final class FaviconService: ObservableObject {
         request.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
         request.setValue(MacDevicePreset.defaultSafariUA, forHTTPHeaderField: "User-Agent")
 
-        guard let (data, response) = try? await fetchSession.data(for: request),
+        guard let (bytes, response) = try? await fetchSession.bytes(for: request),
               let http = response as? HTTPURLResponse,
-              (200 ... 299).contains(http.statusCode),
-              !data.isEmpty
+              (200 ... 299).contains(http.statusCode)
         else {
             return nil
         }
 
-        let capped = data.prefix(65_536)
-        guard let html = String(data: capped, encoding: .utf8)
-            ?? String(data: capped, encoding: .isoLatin1)
+        var capped = Data()
+        capped.reserveCapacity(16_384)
+        do {
+            for try await byte in bytes {
+                capped.append(byte)
+                if capped.count >= 65_536 {
+                    break
+                }
+            }
+        } catch {
+            if capped.isEmpty {
+                return nil
+            }
+        }
+        guard !capped.isEmpty,
+              let html = String(data: capped, encoding: .utf8)
+              ?? String(data: capped, encoding: .isoLatin1)
         else {
             return nil
         }
@@ -379,19 +454,21 @@ final class FaviconService: ObservableObject {
               data.count <= 2 * 1024 * 1024,
               let image = NSImage(data: data),
               image.size.width > 0,
-              image.size.height > 0,
-              let pngBytes = image.pngData()
+              image.size.height > 0
         else {
             return nil
         }
 
-        // Compute average color off the main actor
-        let avgColor = Color(image.averageColor())
+        let isAlreadyPNG = data.count >= Self.pngSignature.count
+            && data.prefix(Self.pngSignature.count).elementsEqual(Self.pngSignature)
+        guard let pngBytes = isAlreadyPNG ? data : image.pngData() else {
+            return nil
+        }
+
         return FetchedPayload(
             image: image,
             data: pngBytes,
-            sourceURL: response.url ?? url,
-            averageColor: avgColor
+            sourceURL: response.url ?? url
         )
     }
 
@@ -417,6 +494,7 @@ final class FaviconService: ObservableObject {
                 }
                 do {
                     try pngData.write(to: saveURL, options: .atomic)
+                    self.markSavedFaviconOnDisk(filename: saveURL.lastPathComponent)
                     DispatchQueue.main.async { completion(sourceURL, true) }
                 } catch {
                     DispatchQueue.main.async { completion(nil, false) }
@@ -447,6 +525,7 @@ final class FaviconService: ObservableObject {
             let writeSucceeded: Bool = {
                 do {
                     try payload.data.write(to: saveURL, options: .atomic)
+                    self.markSavedFaviconOnDisk(filename: saveURL.lastPathComponent)
                     return true
                 } catch {
                     return false

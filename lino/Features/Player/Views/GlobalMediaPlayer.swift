@@ -4,8 +4,14 @@ struct GlobalMediaPlayer: View {
     @Environment(\.theme) var theme
     @EnvironmentObject var media: MediaController
     @EnvironmentObject var tabManager: TabManager
+    @ObservedObject var layoutState: MediaPiPLayoutState
 
     var containerSize: CGSize = .zero
+
+    init(layoutState: MediaPiPLayoutState, containerSize: CGSize = .zero) {
+        self.layoutState = layoutState
+        self.containerSize = containerSize
+    }
 
     @State private var isHovered: Bool = false
     @State private var dragStartOrigin: CGPoint?
@@ -21,7 +27,7 @@ struct GlobalMediaPlayer: View {
             guard let activeId else { return true }
             return session.tabID != activeId
         }
-        if isHovered, !media.isFloating { return Array(visible.prefix(4)) }
+        if isHovered, !layoutState.isFloating { return Array(visible.prefix(4)) }
         return Array(visible.prefix(1))
     }
 
@@ -31,20 +37,21 @@ struct GlobalMediaPlayer: View {
             ForEach(Array(sessionsToShow.reversed()), id: \.id) { session in
                 MediaPlayerCard(
                     session: session,
+                    layoutState: layoutState,
                     isPrimary: session.tabID == sessionsToShow.first?.tabID,
                     onDragChanged: { translation in
                         handleDragChanged(translation: translation)
                     },
                     onDragEnded: {
                         dragStartOrigin = nil
-                        media.isInteracting = false
+                        layoutState.isInteracting = false
                     },
                     onResizeChanged: { translation in
                         handleResizeChanged(translation: translation)
                     },
                     onResizeEnded: {
                         resizeStartWidth = nil
-                        media.isInteracting = false
+                        layoutState.isInteracting = false
                     },
                     onTopRightResizeChanged: { translation in
                         handleTopRightResizeChanged(translation: translation)
@@ -52,7 +59,7 @@ struct GlobalMediaPlayer: View {
                     onTopRightResizeEnded: {
                         resizeStartWidth = nil
                         resizeStartOrigin = nil
-                        media.isInteracting = false
+                        layoutState.isInteracting = false
                     }
                 )
                 .environmentObject(media)
@@ -63,15 +70,15 @@ struct GlobalMediaPlayer: View {
             GeometryReader { geo in
                 Color.clear
                     .onAppear {
-                        media.measuredCardHeight = geo.size.height
-                        if !media.isFloating {
-                            media.measuredDockedHeight = geo.size.height
+                        layoutState.measuredCardHeight = geo.size.height
+                        if !layoutState.isFloating {
+                            layoutState.measuredDockedHeight = geo.size.height
                         }
                     }
                     .onChange(of: geo.size.height) { _, newHeight in
-                        media.measuredCardHeight = newHeight
-                        if !media.isFloating {
-                            media.measuredDockedHeight = newHeight
+                        layoutState.measuredCardHeight = newHeight
+                        if !layoutState.isFloating {
+                            layoutState.measuredDockedHeight = newHeight
                         }
                     }
             }
@@ -83,34 +90,34 @@ struct GlobalMediaPlayer: View {
     private func handleDragChanged(translation: CGSize) {
         guard containerSize.width > 32, containerSize.height > 32 else { return }
         if dragStartOrigin == nil {
-            media.isInteracting = true
-            if !media.isFloating {
+            layoutState.isInteracting = true
+            if !layoutState.isFloating {
                 let startOrigin = usableDockedOrigin()
-                media.floatingWidth = max(240, media.dockedFrameInWindow.width)
-                media.floatingOrigin = startOrigin
-                media.isFloating = true
+                layoutState.floatingWidth = max(240, layoutState.dockedFrameInWindow.width)
+                layoutState.floatingOrigin = startOrigin
+                layoutState.isFloating = true
             }
-            dragStartOrigin = media.floatingOrigin ?? usableDockedOrigin()
+            dragStartOrigin = layoutState.floatingOrigin ?? usableDockedOrigin()
         }
         guard let start = dragStartOrigin else { return }
-        let cardWidth = media.isFloating ? media.floatingWidth : max(240, media.dockedFrameInWindow.width)
-        let cardHeight = max(68, media.measuredCardHeight)
+        let cardWidth = layoutState.isFloating ? layoutState.floatingWidth : max(240, layoutState.dockedFrameInWindow.width)
+        let cardHeight = max(68, layoutState.measuredCardHeight)
         let maxX = max(8, containerSize.width - cardWidth - 8)
         let maxY = containerSize.height - cardHeight - 8
         let newX = min(max(8, start.x + translation.width), maxX)
         let newY = maxY >= 8
             ? min(max(8, start.y + translation.height), maxY)
             : max(8, maxY)
-        media.floatingOrigin = CGPoint(x: newX, y: newY)
+        layoutState.floatingOrigin = CGPoint(x: newX, y: newY)
     }
 
     private func usableDockedOrigin() -> CGPoint {
-        let docked = media.dockedFrameInWindow
+        let docked = layoutState.dockedFrameInWindow
         if docked.width > 10, docked.maxY > 24 {
             return docked.origin
         }
-        let cardWidth = max(240, media.floatingWidth)
-        let cardHeight = max(68, media.measuredCardHeight)
+        let cardWidth = max(240, layoutState.floatingWidth)
+        let cardHeight = max(68, layoutState.measuredCardHeight)
         return CGPoint(
             x: max(8, containerSize.width - cardWidth - 16),
             y: max(8, containerSize.height - cardHeight - 16)
@@ -120,17 +127,17 @@ struct GlobalMediaPlayer: View {
     private func handleResizeChanged(translation: CGSize) {
         guard containerSize.width > 32, containerSize.height > 32 else { return }
         if resizeStartWidth == nil {
-            media.isInteracting = true
-            if !media.isFloating {
-                media.floatingWidth = max(240, media.dockedFrameInWindow.width)
-                media.floatingOrigin = usableDockedOrigin()
-                media.isFloating = true
+            layoutState.isInteracting = true
+            if !layoutState.isFloating {
+                layoutState.floatingWidth = max(240, layoutState.dockedFrameInWindow.width)
+                layoutState.floatingOrigin = usableDockedOrigin()
+                layoutState.isFloating = true
             }
-            let startW = media.floatingWidth
+            let startW = layoutState.floatingWidth
             let aspect = currentVideoAspectRatio
             resizeStartWidth = startW
-            resizeStartOrigin = media.floatingOrigin ?? usableDockedOrigin()
-            resizeStartChromeHeight = max(48, media.measuredCardHeight - (media.primary?.hasVideo == true ? startW / aspect : 0))
+            resizeStartOrigin = layoutState.floatingOrigin ?? usableDockedOrigin()
+            resizeStartChromeHeight = max(48, layoutState.measuredCardHeight - (media.primary?.hasVideo == true ? startW / aspect : 0))
         }
         guard let startWidth = resizeStartWidth,
               let startOrigin = resizeStartOrigin
@@ -143,23 +150,23 @@ struct GlobalMediaPlayer: View {
         let maxHeight = max(resizeStartChromeHeight, containerSize.height - startOrigin.y - 8)
         let maxWidthByY = hasVideo ? (maxHeight - resizeStartChromeHeight) * aspect : 720
         let maxAllowedWidth = max(240, min(720, maxWidthByX, maxWidthByY))
-        media.floatingWidth = min(max(240, startWidth + translation.width), maxAllowedWidth)
+        layoutState.floatingWidth = min(max(240, startWidth + translation.width), maxAllowedWidth)
     }
 
     private func handleTopRightResizeChanged(translation: CGSize) {
         guard containerSize.width > 32, containerSize.height > 32 else { return }
         if resizeStartWidth == nil {
-            media.isInteracting = true
-            if !media.isFloating {
-                media.floatingWidth = max(240, media.dockedFrameInWindow.width)
-                media.floatingOrigin = usableDockedOrigin()
-                media.isFloating = true
+            layoutState.isInteracting = true
+            if !layoutState.isFloating {
+                layoutState.floatingWidth = max(240, layoutState.dockedFrameInWindow.width)
+                layoutState.floatingOrigin = usableDockedOrigin()
+                layoutState.isFloating = true
             }
-            let startW = media.floatingWidth
+            let startW = layoutState.floatingWidth
             let aspect = currentVideoAspectRatio
             resizeStartWidth = startW
-            resizeStartOrigin = media.floatingOrigin ?? usableDockedOrigin()
-            resizeStartChromeHeight = max(48, media.measuredCardHeight - (media.primary?.hasVideo == true ? startW / aspect : 0))
+            resizeStartOrigin = layoutState.floatingOrigin ?? usableDockedOrigin()
+            resizeStartChromeHeight = max(48, layoutState.measuredCardHeight - (media.primary?.hasVideo == true ? startW / aspect : 0))
         }
         guard let startWidth = resizeStartWidth,
               let startOrigin = resizeStartOrigin
@@ -179,8 +186,8 @@ struct GlobalMediaPlayer: View {
         let clampedWidth = min(max(240, startWidth + translation.width), maxAllowedWidth)
         let exactHeight = resizeStartChromeHeight + (hasVideo ? clampedWidth / aspect : 0)
 
-        media.floatingWidth = clampedWidth
-        media.floatingOrigin = CGPoint(
+        layoutState.floatingWidth = clampedWidth
+        layoutState.floatingOrigin = CGPoint(
             x: startOrigin.x,
             y: max(8, startBottomY - exactHeight)
         )
@@ -191,11 +198,11 @@ struct GlobalMediaPlayer: View {
     }
 
     private func clampOriginToBounds(forWidth width: CGFloat) {
-        guard let currentOrigin = media.floatingOrigin else { return }
-        let cardHeight = max(68, media.measuredCardHeight)
+        guard let currentOrigin = layoutState.floatingOrigin else { return }
+        let cardHeight = max(68, layoutState.measuredCardHeight)
         let maxX = max(8, containerSize.width - width - 8)
         let maxY = max(8, containerSize.height - cardHeight - 8)
-        media.floatingOrigin = CGPoint(
+        layoutState.floatingOrigin = CGPoint(
             x: min(max(8, currentOrigin.x), maxX),
             y: min(max(8, currentOrigin.y), maxY)
         )
@@ -208,6 +215,7 @@ private struct MediaPlayerCard: View {
     @EnvironmentObject var tabManager: TabManager
 
     let session: MediaController.Session
+    @ObservedObject var layoutState: MediaPiPLayoutState
     let isPrimary: Bool
     var onDragChanged: (CGSize) -> Void = { _ in }
     var onDragEnded: () -> Void = {}
@@ -216,7 +224,6 @@ private struct MediaPlayerCard: View {
     var onTopRightResizeChanged: (CGSize) -> Void = { _ in }
     var onTopRightResizeEnded: () -> Void = {}
 
-    @ObservedObject private var settings = SettingsStore.shared
     @State private var showVolume: Bool = false
     @State private var showVideo: Bool = SettingsStore.shared.autoPiPEnabled
     @State private var hovered: Bool = false
@@ -225,21 +232,18 @@ private struct MediaPlayerCard: View {
         session.hasVideo && showVideo && isPrimary
     }
 
+    @ViewBuilder
     private var faviconView: some View {
         if let url = session.favicon {
-            return AnyView(
-                AsyncImage(url: url) { image in
-                    image.resizable()
-                } placeholder: {
-                    Image(systemName: "play.rectangle.fill")
-                        .resizable()
-                }
-            )
-        } else {
-            return AnyView(
+            AsyncImage(url: url) { image in
+                image.resizable()
+            } placeholder: {
                 Image(systemName: "play.rectangle.fill")
                     .resizable()
-            )
+            }
+        } else {
+            Image(systemName: "play.rectangle.fill")
+                .resizable()
         }
     }
 
@@ -259,7 +263,7 @@ private struct MediaPlayerCard: View {
                 } else {
                     Spacer(minLength: 0)
                 }
-                if media.isFloating, isPrimary {
+                if layoutState.isFloating, isPrimary {
                     Button {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                             media.resetFloatingLayout()
@@ -300,10 +304,10 @@ private struct MediaPlayerCard: View {
                 Button(action: { media.previousTrack(session.tabID) }) {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .opacity(media.canGoPrevious(of: session.tabID) ? 1.0 : 0.35)
+                        .opacity(session.canGoPrevious ? 1.0 : 0.35)
                 }
-                .buttonStyle(PlayerIconButtonStyle(isEnabled: media.canGoPrevious(of: session.tabID)))
-                .disabled(!media.canGoPrevious(of: session.tabID))
+                .buttonStyle(PlayerIconButtonStyle(isEnabled: session.canGoPrevious))
+                .disabled(!session.canGoPrevious)
 
                 Button(action: { media.togglePlayPause(session.tabID) }) {
                     Image(systemName: session.isPlaying ? "pause.fill" : "play.fill")
@@ -314,10 +318,10 @@ private struct MediaPlayerCard: View {
                 Button(action: { media.nextTrack(session.tabID) }) {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .opacity(media.canGoNext(of: session.tabID) ? 1.0 : 0.35)
+                        .opacity(session.canGoNext ? 1.0 : 0.35)
                 }
-                .buttonStyle(PlayerIconButtonStyle(isEnabled: media.canGoNext(of: session.tabID)))
-                .disabled(!media.canGoNext(of: session.tabID))
+                .buttonStyle(PlayerIconButtonStyle(isEnabled: session.canGoNext))
+                .disabled(!session.canGoNext)
 
                 Spacer()
 
@@ -335,8 +339,7 @@ private struct MediaPlayerCard: View {
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { showVolume.toggle() }
                 } label: {
-                    Image(systemName: media
-                        .volume(of: session.tabID) <= 0.001 ? "speaker.slash.fill" : "speaker.wave.2.fill"
+                    Image(systemName: session.volume <= 0.001 ? "speaker.slash.fill" : "speaker.wave.2.fill"
                     )
                     .font(.system(size: 12, weight: .semibold))
                 }
@@ -347,7 +350,7 @@ private struct MediaPlayerCard: View {
 
             if showVolume {
                 Slider(value: Binding(
-                    get: { media.volume(of: session.tabID) },
+                    get: { session.volume },
                     set: { media.setVolume(for: session.tabID, $0) }
                 ), in: 0 ... 1)
                     .controlSize(.small)
@@ -396,11 +399,11 @@ private struct MediaPlayerCard: View {
         )
         .onHover { hovered = $0 }
         .onAppear {
-            showVideo = settings.autoPiPEnabled
+            showVideo = SettingsStore.shared.autoPiPEnabled
             syncCaptureState()
         }
         .onDisappear { media.stopVideoCapture(for: session.tabID) }
-        .onChange(of: settings.autoPiPEnabled) { _, newValue in
+        .onReceive(SettingsStore.shared.$autoPiPEnabled.removeDuplicates()) { newValue in
             showVideo = newValue
             if !newValue {
                 media.stopVideoCapture(for: session.tabID)
@@ -427,7 +430,7 @@ private struct MediaPlayerCard: View {
             Color.black
             MediaVideoFrameCanvas(frameStore: media.videoFrameStore, tabID: session.tabID)
 
-            if hovered || media.isInteracting {
+            if hovered || layoutState.isInteracting {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .scaleEffect(x: -1, y: 1)
                     .font(.system(size: 10, weight: .semibold))

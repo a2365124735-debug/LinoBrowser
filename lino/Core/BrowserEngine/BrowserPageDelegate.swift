@@ -50,6 +50,7 @@ protocol BrowserPageDelegate: AnyObject {
         requestHTTPAuthenticationFor challenge: BrowserHTTPAuthenticationChallenge,
         completion: @escaping ((username: String, password: String)?) -> Void
     )
+    func browserPageWebContentProcessDidTerminate(_ page: BrowserPage)
 }
 
 extension BrowserPageDelegate {
@@ -132,4 +133,6 @@ extension BrowserPageDelegate {
     ) {
         completion(nil)
     }
+
+    func browserPageWebContentProcessDidTerminate(_ page: BrowserPage) {}
 }

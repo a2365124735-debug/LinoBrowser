@@ -15,7 +15,7 @@ class DefaultBrowserManager: ObservableObject {
     @Published var isDefault: Bool = false
 
     private var activeObserver: NSObjectProtocol?
-    private let checkQueue = DispatchQueue(label: "com.vellumbrowser.default-browser-check", qos: .utility)
+    private let checkQueue = DispatchQueue(label: "com.linobrowser.default-browser-check", qos: .utility)
 
     private init() {
         refreshAsync()

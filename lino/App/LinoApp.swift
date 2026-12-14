@@ -4,14 +4,26 @@ import SwiftData
 import SwiftUI
 
 class AppDelegate: NSObject, NSApplicationDelegate {
+    private(set) static weak var shared: AppDelegate?
+
     private var pendingIncomingURLs: [URL] = []
     private var hasRegisteredBrowserWindow = false
+
+    override init() {
+        super.init()
+        Self.shared = self
+    }
 
     func registerBrowserWindow(_ window: NSWindow) {
         hasRegisteredBrowserWindow = true
         guard !pendingIncomingURLs.isEmpty else { return }
         let urls = pendingIncomingURLs
         pendingIncomingURLs.removeAll()
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
         for url in urls {
             let userInfo: [AnyHashable: Any] = ["url": url]
             DispatchQueue.main.async {
@@ -41,12 +53,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func preferredBrowserWindow() -> NSWindow? {
         if let key = NSApp.keyWindow, isBrowserWindow(key), key.isVisible { return key }
-        if let visible = NSApp.windows.first(where: { $0.isVisible && isBrowserWindow($0) }) { return visible }
+        if let visible = NSApp.orderedWindows.first(where: { $0.isVisible && isBrowserWindow($0) }) { return visible }
         if let miniaturized = NSApp.windows.first(where: { $0.isMiniaturized && isBrowserWindow($0) }) { return miniaturized }
         return nil
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        registerAppleEventHandlers()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        registerAppleEventHandlers()
         // Disable automatic window tabbing for all NSWindow instances
         NSWindow.allowsAutomaticWindowTabbing = false
         AppSupportMigrator.migrateIfNeeded()
@@ -73,6 +90,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if UpdateService.isRelaunchingForUpdate {
+            return .terminateNow
+        }
         guard let targetWindow = preferredBrowserWindow() else {
             return .terminateNow
         }
@@ -84,13 +104,66 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         handleIncomingURLs(urls)
     }
 
-    @discardableResult
-    private func openNewBrowserWindow() -> NSWindow {
-        WindowFactory.makeMainWindow(
-            rootView: LinoRoot()
-                .frame(minWidth: 500, minHeight: 360)
-                .environmentObject(DefaultBrowserManager.shared)
+    private func registerAppleEventHandlers() {
+        let manager = NSAppleEventManager.shared()
+        manager.setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
         )
+        manager.setEventHandler(
+            self,
+            andSelector: #selector(handleOpenDocumentsEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kCoreEventClass),
+            andEventID: AEEventID(kAEOpenDocuments)
+        )
+    }
+
+    @objc private func handleGetURLEvent(
+        _ event: NSAppleEventDescriptor,
+        withReplyEvent replyEvent: NSAppleEventDescriptor
+    ) {
+        guard let urlString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+              let url = URL(string: urlString)
+        else { return }
+        handleIncomingURLs([url])
+    }
+
+    @objc private func handleOpenDocumentsEvent(
+        _ event: NSAppleEventDescriptor,
+        withReplyEvent replyEvent: NSAppleEventDescriptor
+    ) {
+        guard let directObject = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }
+        var urls: [URL] = []
+        if directObject.descriptorType == typeAEList {
+            let count = directObject.numberOfItems
+            if count > 0 {
+                for index in 1...count {
+                    if let item = directObject.atIndex(index),
+                       let coerced = item.coerce(toDescriptorType: typeFileURL),
+                       let url = URL(dataRepresentation: coerced.data, relativeTo: nil)
+                    {
+                        urls.append(url)
+                    }
+                }
+            }
+        } else if let coerced = directObject.coerce(toDescriptorType: typeFileURL),
+                  let url = URL(dataRepresentation: coerced.data, relativeTo: nil)
+        {
+            urls.append(url)
+        }
+        handleIncomingURLs(urls)
+    }
+
+    @discardableResult
+    func openNewBrowserWindow(isPrivate: Bool = false) -> NSWindow {
+        MainActor.assumeIsolated {
+            WindowFactory.makeMainWindow(
+                contentViewController: BrowserShellViewController(services: WindowServicesHost(isPrivate: isPrivate)),
+                minSize: NSSize(width: 500, height: 360)
+            )
+        }
     }
 
     @MainActor
@@ -161,6 +234,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func handleIncomingURLs(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
         guard hasRegisteredBrowserWindow, let window = preferredBrowserWindow() else {
             pendingIncomingURLs.append(contentsOf: urls)
             if preferredBrowserWindow() == nil {
@@ -168,7 +242,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
         window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
         for url in urls {
             let userInfo: [AnyHashable: Any] = ["url": url]
             DispatchQueue.main.async {
@@ -248,6 +326,8 @@ struct LinoApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultSize(width: 980, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
         .commands { LinoCommands() }
     }
 }

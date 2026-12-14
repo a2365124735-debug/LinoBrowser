@@ -1,14 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
-# make-dmg.sh — Package an app bundle into a styled Lino disk image.
+# make-dmg.sh — Package an app bundle into a Lino disk image.
 #
 # Usage:
 #   ./scripts/make-dmg.sh [path/to/App.app] [output.dmg]
 #
-# The disk image opens with a paper-toned installer layout, an Applications
-# drop target, and a bilingual "打不开？ Can't open?" folder for first launch
-# on builds that macOS may block.
+# The disk image opens with the installer background, an Applications drop
+# target, and a bilingual "打不开？ Can't open?" folder for first launch on
+# builds that macOS may block.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -20,16 +20,15 @@ source "$SCRIPT_DIR/_common.sh"
 VERSION=$(grep "MARKETING_VERSION:" project.yml | sed 's/.*MARKETING_VERSION: //' | tr -d ' ')
 APP_SRC="${1:-}"
 DMG_OUT="${2:-build/Lino-Browser-${VERSION}.dmg}"
+DMG_SKIP_FINDER_LAYOUT="${DMG_SKIP_FINDER_LAYOUT:-0}"
 
 find_app() {
     local candidate
     for candidate in \
         "build/Lino.app" \
         "build/export/Lino.app" \
-        "build/Vellum.app" \
         "build/DerivedData/Build/Products/Debug/Lino.app" \
-        "build/DerivedData/Build/Products/Release/Lino.app" \
-        "build/DerivedData/Build/Products/Debug/Vellum.app"; do
+        "build/DerivedData/Build/Products/Release/Lino.app"; do
         if [[ -d "$candidate" ]]; then
             printf '%s\n' "$candidate"
             return 0
@@ -37,7 +36,6 @@ find_app() {
     done
 
     candidate=$(ls -dt "$HOME"/Library/Developer/Xcode/DerivedData/*/Build/Products/*/Lino.app \
-        "$HOME"/Library/Developer/Xcode/DerivedData/*/Build/Products/*/Vellum.app \
         2>/dev/null | head -1 || true)
     if [[ -n "$candidate" && -d "$candidate" ]]; then
         printf '%s\n' "$candidate"
@@ -47,7 +45,7 @@ find_app() {
 }
 
 if [[ -z "$APP_SRC" ]]; then
-    APP_SRC="$(find_app)" || die "No Lino.app or Vellum.app found. Pass the app path explicitly."
+    APP_SRC="$(find_app)" || die "No Lino.app found. Pass the app path explicitly."
 fi
 [[ -d "$APP_SRC" ]] || die "App bundle not found: $APP_SRC"
 
@@ -68,10 +66,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Rendering DMG artwork..."
-python3 "$SCRIPT_DIR/dmg/render_assets.py" "$ASSET_DIR" >/dev/null
-tiffutil -cathidpicheck "$ASSET_DIR/background.png" "$ASSET_DIR/background@2x.png" -out "$ASSET_DIR/background.tiff" >/dev/null
-iconutil -c icns "$ASSET_DIR/VolumeIcon.iconset" -o "$ASSET_DIR/VolumeIcon.icns"
+echo "Preparing DMG assets..."
+tiffutil -cathidpicheck "$ROOT/assets/dmg/background.png" "$ROOT/assets/dmg/background@2x.png" -out "$ASSET_DIR/background.tiff" >/dev/null
+iconutil -c icns "$ROOT/assets/dmg/VolumeIcon.iconset" -o "$ASSET_DIR/VolumeIcon.icns"
 
 echo "Staging ${APP_NAME}..."
 mkdir -p "$STAGE/.background"
@@ -85,7 +82,6 @@ cp "$SCRIPT_DIR/dmg/help/中文.txt" "$STAGE/$HELP_NAME/中文.txt"
 cp "$SCRIPT_DIR/dmg/help/English.txt" "$STAGE/$HELP_NAME/English.txt"
 cp "$SCRIPT_DIR/dmg/help/打开 Lino · Open Lino.command" "$STAGE/$HELP_NAME/打开 Lino · Open Lino.command"
 chmod +x "$STAGE/$HELP_NAME/打开 Lino · Open Lino.command"
-osascript "$SCRIPT_DIR/dmg/set-icon.applescript" "$ASSET_DIR/folder-icon.png" "$STAGE/$HELP_NAME"
 
 # Detach a leftover volume with the same name so Finder scripting targets this image.
 if [[ -d "/Volumes/${VOL_NAME}" ]]; then
@@ -111,69 +107,82 @@ MOUNTED_NAME="$(basename "$MOUNT")"
 cp "$ASSET_DIR/VolumeIcon.icns" "$MOUNT/.VolumeIcon.icns"
 SetFile -a V "$MOUNT/.VolumeIcon.icns" || true
 SetFile -a C "$MOUNT" || true
-osascript "$SCRIPT_DIR/dmg/set-icon.applescript" "$ASSET_DIR/VolumeIcon.iconset/icon_512x512@2x.png" "$MOUNT" || true
+osascript "$SCRIPT_DIR/dmg/set-icon.applescript" "$ROOT/assets/dmg/VolumeIcon.iconset/icon_512x512@2x.png" "$MOUNT" || true
 SetFile -a C "$MOUNT" || true
 chflags hidden "$MOUNT/.background" || true
 chflags hidden "$MOUNT/.VolumeIcon.icns" || true
 
-echo "Applying Finder layout..."
-osascript <<EOF
-tell application "Finder"
-    tell disk "${MOUNTED_NAME}"
-        open
-        delay 0.6
-        set current view of container window to icon view
-        set toolbar visible of container window to false
-        set statusbar visible of container window to false
-        try
-            set sidebar width of container window to 0
-        end try
-        set the bounds of container window to {180, 100, 960, 668}
-        set viewOptions to the icon view options of container window
-        set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 108
-        set text size of viewOptions to 12
-        set background picture of viewOptions to POSIX file "${MOUNT}/.background/background.tiff"
-        set position of item "${APP_NAME}" of container window to {214, 236}
-        set position of item "Applications" of container window to {566, 236}
-        set position of item "${HELP_NAME}" of container window to {390, 392}
-        delay 0.4
-        close
-        open
-        delay 0.8
-        set position of item "${APP_NAME}" of container window to {214, 236}
-        set position of item "Applications" of container window to {566, 236}
-        set position of item "${HELP_NAME}" of container window to {390, 392}
-        try
-            set selection to {}
-        end try
-        update without registering applications
-        delay 1
-        close
-    end tell
+if [[ "$DMG_SKIP_FINDER_LAYOUT" == "1" ]]; then
+    echo "Skipping Finder layout (DMG_SKIP_FINDER_LAYOUT=1)."
+else
+    echo "Applying Finder layout..."
+    if ! osascript <<EOF
+with timeout of 20 seconds
+    tell application "Finder"
+        tell disk "${MOUNTED_NAME}"
+            open
+            delay 0.6
+            set current view of container window to icon view
+            set toolbar visible of container window to false
+            set statusbar visible of container window to false
+            try
+                set sidebar width of container window to 0
+            end try
+            set the bounds of container window to {180, 100, 940, 702}
+            set viewOptions to the icon view options of container window
+            set arrangement of viewOptions to not arranged
+            set icon size of viewOptions to 96
+            set text size of viewOptions to 12
+            set background picture of viewOptions to POSIX file "${MOUNT}/.background/background.tiff"
+            set position of item "${APP_NAME}" of container window to {190, 285}
+            set position of item "Applications" of container window to {570, 285}
+            set position of item "${HELP_NAME}" of container window to {190, 498}
+            delay 0.4
+            close
+            open
+            delay 0.8
+            set position of item "${APP_NAME}" of container window to {190, 285}
+            set position of item "Applications" of container window to {570, 285}
+            set position of item "${HELP_NAME}" of container window to {190, 498}
+            try
+                set selection to {}
+            end try
+            update without registering applications
+            delay 1
+            close
+        end tell
 
-    try
-        set helpFolder to folder "${HELP_NAME}" of disk "${MOUNTED_NAME}"
-        open helpFolder
-        delay 0.6
-        set helpWindow to container window of helpFolder
-        set current view of helpWindow to icon view
-        set toolbar visible of helpWindow to false
-        set statusbar visible of helpWindow to false
-        set the bounds of helpWindow to {260, 180, 860, 470}
-        set viewOptions to the icon view options of helpWindow
-        set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 72
-        set text size of viewOptions to 12
-        delay 0.4
-        close helpWindow
-    end try
+        try
+            set helpFolder to folder "${HELP_NAME}" of disk "${MOUNTED_NAME}"
+            open helpFolder
+            delay 0.6
+            set helpWindow to container window of helpFolder
+            set current view of helpWindow to icon view
+            set toolbar visible of helpWindow to false
+            set statusbar visible of helpWindow to false
+            set the bounds of helpWindow to {260, 180, 860, 470}
+            set viewOptions to the icon view options of helpWindow
+            set arrangement of viewOptions to not arranged
+            set icon size of viewOptions to 72
+            set text size of viewOptions to 12
+            delay 0.4
+            close helpWindow
+        end try
 
-    tell disk "${MOUNTED_NAME}"
-        delay 0.2
+        tell disk "${MOUNTED_NAME}"
+            delay 0.2
+        end tell
     end tell
-end tell
+end timeout
 EOF
+    then
+        if [[ "${CI:-}" == "true" ]]; then
+            echo "Warning: Finder layout failed in headless CI; continuing without custom Finder window layout."
+        else
+            die "Failed to apply Finder layout."
+        fi
+    fi
+fi
 
 sync
 sleep 0.4

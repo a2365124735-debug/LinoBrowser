@@ -8,13 +8,10 @@ struct URLBar: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var sidebarManager: SidebarManager
     @EnvironmentObject var toolbarManager: ToolbarManager
-    @EnvironmentObject var toastManager: ToastManager
-    @EnvironmentObject var historyManager: HistoryManager
-    @EnvironmentObject var downloadManager: DownloadManager
-    @EnvironmentObject var privacyMode: PrivacyMode
 
     @Environment(\.theme) private var theme
     @Environment(\.window) private var window
+    @Environment(\.windowServices) private var windowServices
 
     // Display mode state
     @State private var showCopiedAnimation = false
@@ -91,16 +88,18 @@ struct URLBar: View {
             launcherInput = tab.url.absoluteString
         }
         launcherViewModel.searchEngineService.setTheme(theme)
-        launcherViewModel.configure(
-            tabManager: tabManager,
-            historyManager: historyManager,
-            downloadManager: downloadManager,
-            appState: appState,
-            privacyMode: privacyMode,
-            onSubmit: onLauncherSubmit,
-            onDismiss: dismissEditing,
-            navigateInCurrentTab: true
-        )
+        if let windowServices {
+            launcherViewModel.configure(
+                tabManager: tabManager,
+                historyManager: windowServices.historyManager,
+                downloadManager: windowServices.downloadManager,
+                appState: appState,
+                privacyMode: windowServices.privacyMode,
+                onSubmit: onLauncherSubmit,
+                onDismiss: dismissEditing,
+                navigateInCurrentTab: true
+            )
+        }
 
         DispatchQueue.main.async {
             isLauncherFocused = true
@@ -258,7 +257,7 @@ struct URLBar: View {
                 if let activeTab = tabManager.activeTab {
                     ClipboardUtils.copyWithToast(
                         activeTab.url.absoluteString,
-                        toastManager: toastManager
+                        toastManager: ToastManager.shared
                     )
                 }
             }
@@ -324,7 +323,7 @@ struct URLBar: View {
         .frame(height: 30)
         .padding(.horizontal, 8)
         .background(
-            ConditionallyConcentricRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(btnFg.opacity(0.08))
         )
         .contentShape(Rectangle())
@@ -356,7 +355,8 @@ struct URLBar: View {
                 },
                 cursorColor: baseFg.opacity(0.8),
                 textColor: baseFg.opacity(0.7),
-                placeholder: "Search the web or enter URL..."
+                placeholder: "Search the web or enter URL...",
+                shouldFocus: isLauncherFocused
             )
             .textFieldStyle(PlainTextFieldStyle())
             .focused($isLauncherFocused)
@@ -380,10 +380,10 @@ struct URLBar: View {
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            ConditionallyConcentricRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(btnFg.opacity(0.08))
                 .overlay(
-                    ConditionallyConcentricRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(
                             btnFg.opacity(0.1),
                             lineWidth: 1.2
@@ -409,9 +409,9 @@ struct URLBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.launcherMainBackground)
             .background(BlurEffectView(material: .popover, blendingMode: .withinWindow))
-            .clipShape(ConditionallyConcentricRectangle(cornerRadius: 14, style: .continuous))
+            .clipConditionallyConcentric(cornerRadius: 14, style: .continuous)
             .overlay(
-                ConditionallyConcentricRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(theme.foreground.opacity(0.05), lineWidth: 1)
                     .padding(0.25)
             )

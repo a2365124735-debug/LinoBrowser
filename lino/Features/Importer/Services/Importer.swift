@@ -1,7 +1,7 @@
 import os.log
 import SwiftUI
 
-private let logger = Logger(subsystem: "com.vellumbrowser.lino", category: "Importer")
+private let logger = Logger(subsystem: "com.linobrowser.lino", category: "Importer")
 
 struct Root: Decodable {
     let sidebar: Sidebar

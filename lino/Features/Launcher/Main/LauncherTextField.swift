@@ -11,6 +11,8 @@ struct LauncherTextField: NSViewRepresentable {
     var cursorColor: Color
     var textColor: Color?
     var placeholder: String
+    var shouldFocus: Bool = false
+    var onFocusChange: ((Bool) -> Void)? = nil
 
     class CustomTextField: NSTextField {
         var cursorColor: NSColor?
@@ -83,6 +85,15 @@ struct LauncherTextField: NSViewRepresentable {
             context.coordinator.isProgrammaticUpdate = false
         }
         nsView.cursorColor = NSColor(cursorColor)
+        if shouldFocus, !context.coordinator.lastShouldFocus {
+            context.coordinator.pendingFocus = true
+        } else if !shouldFocus {
+            context.coordinator.pendingFocus = false
+        }
+        context.coordinator.lastShouldFocus = shouldFocus
+        if context.coordinator.pendingFocus {
+            tryFocusIfNeeded(in: nsView, coordinator: context.coordinator)
+        }
         if nsView.placeholderString != placeholder {
             nsView.placeholderString = placeholder
         }
@@ -106,12 +117,36 @@ struct LauncherTextField: NSViewRepresentable {
         }
     }
 
+    private func tryFocusIfNeeded(in textField: CustomTextField, coordinator: Coordinator, attempt: Int = 0) {
+        guard coordinator.pendingFocus else { return }
+        if let window = textField.window, !textField.isHiddenOrHasHiddenAncestor {
+            if window.firstResponder === textField || window.firstResponder === textField.currentEditor() {
+                coordinator.pendingFocus = false
+                return
+            }
+            if window.makeFirstResponder(textField) {
+                coordinator.pendingFocus = false
+                return
+            }
+        }
+        guard attempt < 10 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.03)) {
+            tryFocusIfNeeded(in: textField, coordinator: coordinator, attempt: attempt + 1)
+        }
+    }
+
     class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: LauncherTextField
         var isProgrammaticUpdate = false
+        var lastShouldFocus = false
+        var pendingFocus = false
 
         init(_ parent: LauncherTextField) {
             self.parent = parent
+        }
+
+        func controlTextDidBeginEditing(_ obj: Notification) {
+            parent.onFocusChange?(true)
         }
 
         func controlTextDidChange(_ obj: Notification) {

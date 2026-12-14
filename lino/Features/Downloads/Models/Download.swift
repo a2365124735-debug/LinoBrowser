@@ -53,14 +53,28 @@ class Download: ObservableObject, Identifiable {
 
     func updateProgress(downloadedBytes: Int64, totalBytes: Int64) {
         self.downloadedBytes = downloadedBytes
-        self.fileSize = totalBytes
-        self.progress = totalBytes > 0 ? Double(downloadedBytes) / Double(totalBytes) : 0.0
+        if totalBytes > 0 {
+            self.fileSize = totalBytes
+        }
+        let resolvedTotal = totalBytes > 0 ? totalBytes : self.fileSize
+        let nextProgress = resolvedTotal > 0 ? Double(downloadedBytes) / Double(resolvedTotal) : 0.0
+        self.progress = nextProgress
 
-        // Update published properties for UI
-        DispatchQueue.main.async {
-            self.displayDownloadedBytes = downloadedBytes
-            self.displayFileSize = totalBytes > 0 ? totalBytes : self.fileSize
-            self.displayProgress = self.progress
+        let applyDisplay = {
+            if self.displayDownloadedBytes != downloadedBytes {
+                self.displayDownloadedBytes = downloadedBytes
+            }
+            if self.displayFileSize != resolvedTotal {
+                self.displayFileSize = resolvedTotal
+            }
+            if abs(self.displayProgress - nextProgress) > 0.002 {
+                self.displayProgress = nextProgress
+            }
+        }
+        if Thread.isMainThread {
+            applyDisplay()
+        } else {
+            DispatchQueue.main.async(execute: applyDisplay)
         }
     }
 
