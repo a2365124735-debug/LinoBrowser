@@ -316,20 +316,9 @@ enum LinoBrowserScripts {
 
             const isMuted = element.muted || element.volume === 0;
             if (isMuted && !element.controls) {
-                const hasAudioTracks = element.audioTracks && element.audioTracks.length > 0;
-                if (!hasAudioTracks) {
-                    return true;
-                }
-                const duration = element.duration;
-                if (Number.isFinite(duration) && duration > 0 && duration <= 30) {
-                    return true;
-                }
-                if (element.loop || element.autoplay) {
-                    return true;
-                }
-                if (element.getAttribute('aria-hidden') === 'true') {
-                    return true;
-                }
+                // Muted custom-player videos (e.g. X/Reddit/Instagram feed previews)
+                // should not spawn PiP until the user unmutes them (handled by volumechange).
+                return true;
             }
 
             // Avoid sync layout unless cheap muted/size checks were inconclusive.

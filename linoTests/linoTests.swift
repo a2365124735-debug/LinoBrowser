@@ -2157,4 +2157,104 @@ struct LinoTests {
         UpdateService.isRelaunchingForUpdate = true
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
     }
+
+    @Test @MainActor func passThroughHostingViewClaimsFloatingMediaCardHitsAndPassesThroughOutside() {
+        let hosting = PassThroughHostingView(
+            rootView: ZStack(alignment: .topLeading) {
+                Color.clear
+                    .allowsHitTesting(false)
+                VStack {
+                    Button("Close") {}
+                }
+                .frame(width: 240, height: 80)
+                .background(
+                    ZStack {
+                        InteractiveHitRegion()
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(.black.opacity(0.85))
+                    }
+                )
+                .offset(x: 40, y: 480)
+            }
+            .frame(width: 800, height: 600)
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = hosting
+        hosting.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        hosting.layoutSubtreeIfNeeded()
+
+        // Inside the floating PiP card (flipped y=480..560 -> AppKit bottom-left y=40..120) must be claimed by NSHostingView.
+        #expect(hosting.hitTest(NSPoint(x: 250, y: 100)) === hosting)
+        // Outside the card must pass through to the web page underneath.
+        #expect(hosting.hitTest(NSPoint(x: 500, y: 300)) == nil)
+    }
+
+    @Test @MainActor func mediaControllerDismissedTabStaysHiddenAcrossBackgroundReplayUntilReactivated() throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let container = TabContainer(name: "Main", emoji: "🌐")
+        modelContext.insert(container)
+        let tab = Tab(
+            url: URL(string: "https://x.com/home")!,
+            title: "Home / X",
+            container: container,
+            type: .normal,
+            order: 0,
+            isPrivate: true
+        )
+        let media = MediaController()
+
+        let playing = MediaEventPayload(
+            type: "state",
+            wasPlayed: true,
+            state: "playing",
+            volume: 1.0,
+            title: "Home / X",
+            hasNext: false,
+            hasPrevious: false,
+            hasVideo: true,
+            videoWidth: 1280,
+            videoHeight: 720
+        )
+        let paused = MediaEventPayload(
+            type: "state",
+            wasPlayed: true,
+            state: "paused",
+            volume: 1.0,
+            title: "Home / X",
+            hasNext: false,
+            hasPrevious: false,
+            hasVideo: true,
+            videoWidth: 1280,
+            videoHeight: 720
+        )
+
+        media.receive(event: playing, from: tab)
+        #expect(media.isVisible)
+        #expect(media.visibleSessions.count == 1)
+
+        // User closes PiP via X button.
+        media.closeSession(tab.id)
+        #expect(!media.isVisible)
+        #expect(media.visibleSessions.isEmpty)
+
+        // Background tab fires pause (from our closeSession) then auto-replays — must stay dismissed!
+        media.receive(event: paused, from: tab)
+        media.receive(event: playing, from: tab)
+        #expect(!media.isVisible)
+        #expect(media.visibleSessions.isEmpty)
+
+        // Once user returns to the tab, dismissal clears and new playback can show PiP again.
+        media.clearDismissal(for: tab.id)
+        media.receive(event: playing, from: tab)
+        #expect(media.isVisible)
+        #expect(media.visibleSessions.count == 1)
+    }
 }

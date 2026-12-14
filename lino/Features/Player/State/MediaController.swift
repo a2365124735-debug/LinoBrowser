@@ -63,10 +63,9 @@ final class MediaController: ObservableObject {
     }
 
     private var tabRefs: [UUID: WeakTab] = [:]
-    /// Tabs whose PiP chrome the user closed. Stay hidden until media actually
-    /// pauses/ends and then starts playing again (ignore duplicate "playing" heartbeats).
+    /// Tabs whose PiP chrome the user explicitly closed. Stay dismissed until the user
+    /// switches back to that tab (never let background JS autoplay/pause-play loops resurrect PiP).
     private var dismissedTabIDs: Set<UUID> = []
-    private var dismissedAwaitingReplay: Set<UUID> = []
     private var titleSyncTimer: Timer?
     private var videoCaptureTimer: Timer?
     /// Tabs whose canvas capture failed (CORS/DRM) — skip the always-failing path and snapshot slowly.
@@ -96,24 +95,7 @@ final class MediaController: ObservableObject {
     func receive(event: MediaEventPayload, from tab: Tab) {
         let id = tab.id
         if dismissedTabIDs.contains(id) {
-            if event.type == "state" {
-                let state = event.state ?? ""
-                if state == "paused" || state == "ended" {
-                    // Close stuck while media was still playing; allow the next real play.
-                    dismissedAwaitingReplay.insert(id)
-                    return
-                }
-                if state == "playing", dismissedAwaitingReplay.contains(id) {
-                    dismissedTabIDs.remove(id)
-                    dismissedAwaitingReplay.remove(id)
-                    // Fall through and recreate the session.
-                } else {
-                    // Ignore playing heartbeats / caps / volume while dismissed.
-                    return
-                }
-            } else {
-                return
-            }
+            return
         }
 
         tabRefs[id] = WeakTab(tab)
@@ -188,7 +170,7 @@ final class MediaController: ObservableObject {
             break
         }
 
-        let nextVisible = !sessions.isEmpty
+        let nextVisible = !visibleSessions.isEmpty
         if isVisible != nextVisible {
             isVisible = nextVisible
         }
@@ -235,7 +217,6 @@ final class MediaController: ObservableObject {
     func closeSession(_ tabID: UUID? = nil) {
         guard let id = tabID ?? primary?.tabID else { return }
         dismissedTabIDs.insert(id)
-        dismissedAwaitingReplay.remove(id)
         eval(id, "window.__linoMedia && window.__linoMedia.pause && window.__linoMedia.pause()")
         if let idx = sessions.firstIndex(where: { $0.tabID == id }) {
             sessions.remove(at: idx)
@@ -252,9 +233,12 @@ final class MediaController: ObservableObject {
         }
     }
 
+    func clearDismissal(for tabID: UUID) {
+        dismissedTabIDs.remove(tabID)
+    }
+
     func removeSession(for tabID: UUID) {
         dismissedTabIDs.remove(tabID)
-        dismissedAwaitingReplay.remove(tabID)
         if let idx = sessions.firstIndex(where: { $0.tabID == tabID }) {
             sessions.remove(at: idx)
         }

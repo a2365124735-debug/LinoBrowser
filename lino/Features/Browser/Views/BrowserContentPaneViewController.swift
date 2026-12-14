@@ -45,12 +45,12 @@ final class OverlayScrimNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        refreshPassThroughModalScrim(from: self)
+        refreshPassThroughOverlayRegions(from: self)
     }
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        refreshPassThroughModalScrim(from: self)
+        refreshPassThroughOverlayRegions(from: self)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -88,6 +88,33 @@ struct OverlayScrimRepresentable: NSViewRepresentable {
     }
 }
 
+/// Transparent hit-region marker for pure-SwiftUI floating overlays (such as the
+/// floating media player) hosted inside `PassThroughHostingView`. Its own `hitTest`
+/// returns `nil` so `NSHostingView` keeps handling SwiftUI buttons and gestures.
+final class InteractiveHitRegionNSView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshPassThroughOverlayRegions(from: self)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        refreshPassThroughOverlayRegions(from: self)
+    }
+}
+
+struct InteractiveHitRegion: NSViewRepresentable {
+    func makeNSView(context: Context) -> InteractiveHitRegionNSView {
+        InteractiveHitRegionNSView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: InteractiveHitRegionNSView, context: Context) {}
+}
+
 /// Full-window SwiftUI overlay host. Clicks on real chrome are kept; only empty
 /// full-window fillers pass through to the split view / `WKWebView` underneath.
 ///
@@ -98,17 +125,23 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
     /// True while an `OverlayScrimNSView` is installed under this host (dialog / launcher).
     /// Modal mode claims every hit so SwiftUI dialog buttons stay clickable.
     private var hasModalScrim = false
+    /// Weak refs to non-modal floating chrome regions (e.g. PiP card) rendered purely by SwiftUI.
+    private var interactiveRegions: [WeakHitRegion] = []
+
+    private struct WeakHitRegion {
+        weak var view: InteractiveHitRegionNSView?
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         unregisterDraggedTypes()
-        refreshModalScrimFlag()
+        refreshOverlayRegions()
     }
 
     override func layout() {
         super.layout()
         unregisterDraggedTypes()
-        refreshModalScrimFlag()
+        refreshOverlayRegions()
     }
 
     override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {
@@ -133,25 +166,46 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
         if hasModalScrim {
             return super.hitTest(point)
         }
-        guard let hit = super.hitTest(point), hit !== self else {
+        guard let hit = super.hitTest(point) else {
             return nil
+        }
+        if hit === self {
+            let localPoint = convert(point, from: superview)
+            return containsInteractiveHitRegion(at: localPoint) ? self : nil
         }
         // Default: keep the hit (buttons / sidebar / toasts). Only reject clear
         // full-window empty fillers so the page underneath remains reachable.
         return isEmptyFullWindowFiller(hit) ? nil : hit
     }
 
-    fileprivate func refreshModalScrimFlag() {
-        hasModalScrim = Self.containsOverlayScrim(in: self)
-    }
-
-    private static func containsOverlayScrim(in root: NSView) -> Bool {
-        var stack: [NSView] = root.subviews
+    fileprivate func refreshOverlayRegions() {
+        var foundScrim = false
+        var regions: [WeakHitRegion] = []
+        var stack: [NSView] = subviews
         while let view = stack.popLast() {
             if view is OverlayScrimNSView {
-                return true
+                foundScrim = true
+            } else if let region = view as? InteractiveHitRegionNSView {
+                regions.append(WeakHitRegion(view: region))
             }
             stack.append(contentsOf: view.subviews)
+        }
+        hasModalScrim = foundScrim
+        interactiveRegions = regions
+    }
+
+    private func containsInteractiveHitRegion(at localPoint: NSPoint) -> Bool {
+        for entry in interactiveRegions {
+            guard let region = entry.view,
+                  region.window != nil,
+                  !region.isHiddenOrHasHiddenAncestor
+            else {
+                continue
+            }
+            let frameInSelf = region.convert(region.bounds, to: self)
+            if frameInSelf.contains(localPoint) {
+                return true
+            }
         }
         return false
     }
@@ -206,18 +260,19 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
     }
 }
 
-/// Type-erased hook so `OverlayScrimNSView` can refresh any generic PassThrough host.
-private protocol PassThroughHostingViewModalMarking: AnyObject {
-    func refreshModalScrimFlag()
+/// Type-erased hook so `OverlayScrimNSView` and `InteractiveHitRegionNSView` can
+/// refresh any enclosing `PassThroughHostingView`.
+private protocol PassThroughHostingViewOverlayMarking: AnyObject {
+    func refreshOverlayRegions()
 }
 
-extension PassThroughHostingView: PassThroughHostingViewModalMarking {}
+extension PassThroughHostingView: PassThroughHostingViewOverlayMarking {}
 
-private func refreshPassThroughModalScrim(from view: NSView) {
+private func refreshPassThroughOverlayRegions(from view: NSView) {
     var current: NSView? = view
     while let node = current {
-        if let host = node as? PassThroughHostingViewModalMarking {
-            host.refreshModalScrimFlag()
+        if let host = node as? PassThroughHostingViewOverlayMarking {
+            host.refreshOverlayRegions()
             return
         }
         current = node.superview
