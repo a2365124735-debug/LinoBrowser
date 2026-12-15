@@ -316,6 +316,10 @@ final class BrowserContentPaneViewController: NSViewController {
     private var lastAgentCursorTabID: UUID?
 
     var onCardGeometryDidChange: (() -> Void)?
+    var onTransientOverlayVisibilityDidChange: (() -> Void)?
+    var hasVisibleTransientOverlay: Bool {
+        transientOverlayHostingView != nil && !transientOverlayHostingView.isHidden
+    }
 
     init(services: WindowServicesHost) {
         self.services = services
@@ -608,7 +612,11 @@ final class BrowserContentPaneViewController: NSViewController {
             || tab.passwordOverlayState != nil
             || services.appState.showFinderIn == tab.id
 
-        transientOverlayHostingView.isHidden = !needsOverlay
+        let nextHidden = !needsOverlay
+        if transientOverlayHostingView.isHidden != nextHidden {
+            transientOverlayHostingView.isHidden = nextHidden
+            onTransientOverlayVisibilityDidChange?()
+        }
     }
 
     private func syncURLBarVisibility() {

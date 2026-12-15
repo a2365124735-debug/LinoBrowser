@@ -663,6 +663,23 @@ struct LinoTests {
         let overlay = FileDropOverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         #expect(overlay.hitTest(NSPoint(x: 200, y: 150)) == nil)
         #expect(overlay.registeredDraggedTypes.contains(.fileURL))
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let blocker = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        window.contentView?.addSubview(webView)
+        window.contentView?.addSubview(blocker)
+        window.contentView?.addSubview(overlay)
+        overlay.activeWebViewProvider = { webView }
+
+        #expect(overlay.isHidden == false)
+        #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 150)) === webView)
+        #expect(overlay.isHidden == false)
     }
 
     @Test @MainActor func overlayScrimRemainsHitTargetInsidePassThroughHost() {

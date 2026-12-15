@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import WebKit
 
 /// Bridges the native AppKit `BrowserShellViewController` into SwiftUI `WindowGroup`.
 struct BrowserShellRepresentable: NSViewControllerRepresentable {
@@ -103,6 +104,7 @@ final class BrowserShellViewController: NSViewController {
         };
         window.addEventListener('pageshow', purge);
         window.addEventListener('pagehide', purge);
+        window.addEventListener('dragenter', purge, true);
         document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') purge();
         });
@@ -199,6 +201,9 @@ final class BrowserShellViewController: NSViewController {
         contentPaneVC.onCardGeometryDidChange = { [weak self] in
             self?.syncCardShadowFrame()
         }
+        contentPaneVC.onTransientOverlayVisibilityDidChange = { [weak self] in
+            self?.syncFileDropOverlayVisibility()
+        }
 
         configureSplitOrder(for: services.sidebarManager.sidebarPosition)
 
@@ -245,6 +250,14 @@ final class BrowserShellViewController: NSViewController {
         view.addSubview(windowOverlayHostingView)
         view.addSubview(toastOverlayHostingView)
         // Must stay above all SwiftUI overlay hosts so AppKit DnD Z-order hits here first.
+        fileDropOverlayView.activeWebViewProvider = { [weak self] in
+            guard let self else { return nil }
+            let hasModal = (self.services.appState.showLauncher && self.services.tabManager.activeTab != nil)
+                || self.services.appState.isFloatingTabSwitchVisible
+                || !self.services.dialogManager.dialogs.isEmpty
+            guard !hasModal else { return nil }
+            return self.services.tabManager.activeTab?.browserPage?.contentView as? WKWebView
+        }
         view.addSubview(fileDropOverlayView)
 
         applyBackgroundTint()
@@ -664,7 +677,9 @@ final class BrowserShellViewController: NSViewController {
 
     private func syncFileDropOverlayVisibility() {
         // Keep WKWebView as the topmost view during normal browsing; when idle, WKWebView receives Finder drops directly.
-        let hasVisibleOverlay = !windowOverlayHostingView.isHidden || !toastOverlayHostingView.isHidden
+        let hasVisibleOverlay = !windowOverlayHostingView.isHidden
+            || !toastOverlayHostingView.isHidden
+            || contentPaneVC.hasVisibleTransientOverlay
         if fileDropOverlayView.isHidden == hasVisibleOverlay {
             fileDropOverlayView.isHidden = !hasVisibleOverlay
         }

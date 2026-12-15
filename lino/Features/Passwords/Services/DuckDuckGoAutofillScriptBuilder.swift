@@ -93,7 +93,18 @@ enum DuckDuckGoAutofillScriptBuilder {
         """
         patched = patched.replacingOccurrences(of: clickTarget, with: clickReplacement)
 
-        // 2. Skip non-text-input DOM subtrees in MutationObserver so scrolling feeds and checkbox-heavy apps never rescan.
+        // 2. Skip non-text-input DOM subtrees (and active-scroll churn) in MutationObserver so scrolling feeds never rescan.
+        let mutObsScrollGateTarget = """
+              __publicField(this, "mutObs", new MutationObserver((mutationList) => {
+                if (this.rescanAll) {
+        """
+        let mutObsScrollGateReplacement = """
+              __publicField(this, "mutObs", new MutationObserver((mutationList) => {
+                if (__linoAfScrollUntil && performance.now() < __linoAfScrollUntil) return;
+                if (this.rescanAll) {
+        """
+        patched = patched.replacingOccurrences(of: mutObsScrollGateTarget, with: mutObsScrollGateReplacement)
+
         let mutObsTarget = """
                     for (const addedNode of mutationRecord.addedNodes) {
                       if (!(addedNode instanceof HTMLElement)) continue;
@@ -191,6 +202,38 @@ enum DuckDuckGoAutofillScriptBuilder {
         """
         patched = patched.replacingOccurrences(of: scanOnClickTarget, with: scanOnClickReplacement)
 
+        // 6b. Make global mousemove listener passive and short-circuit when no autofill tooltip is shown.
+        let mouseMoveTarget = """
+              window.addEventListener("mousemove", (event) => {
+                if (!this.previousScreenX && !this.previousScreenY || // if no previous coords
+                this.previousScreenX === event.screenX && this.previousScreenY === event.screenY) {
+                  this.previousScreenX = event.screenX;
+                  this.previousScreenY = event.screenY;
+                  return;
+                }
+                const activeTooltip = this.uiController?.getActiveTooltip?.();
+                activeTooltip?.focus(event.x, event.y);
+                this.previousScreenX = event.screenX;
+                this.previousScreenY = event.screenY;
+              });
+        """
+        let mouseMoveReplacement = """
+              window.addEventListener("mousemove", (event) => {
+                const activeTooltip = this.uiController?.getActiveTooltip?.();
+                if (!activeTooltip) return;
+                if (!this.previousScreenX && !this.previousScreenY ||
+                this.previousScreenX === event.screenX && this.previousScreenY === event.screenY) {
+                  this.previousScreenX = event.screenX;
+                  this.previousScreenY = event.screenY;
+                  return;
+                }
+                activeTooltip.focus(event.x, event.y);
+                this.previousScreenX = event.screenX;
+                this.previousScreenY = event.screenY;
+              }, { passive: true });
+        """
+        patched = patched.replacingOccurrences(of: mouseMoveTarget, with: mouseMoveReplacement)
+
         // 7. Lazy-boot gate: avoid executing 804 KB of autofill initialization, DOM observers, and XPC IPC
         // on pages and iframes with no password/email/login inputs until a real user focuses an eligible input.
         return """
@@ -198,9 +241,13 @@ enum DuckDuckGoAutofillScriptBuilder {
           if (window.__linoAutofillRuntimeLoaded) return;
           window.__linoAutofillRuntimeLoaded = true;
           var __linoAutofillBooted = false;
+          var __linoAfScrollUntil = 0;
           function __linoBootAutofill() {
             if (__linoAutofillBooted) return;
             __linoAutofillBooted = true;
+            var __linoMarkAfScroll = function() { __linoAfScrollUntil = performance.now() + 500; };
+            window.addEventListener('scroll', __linoMarkAfScroll, { capture: true, passive: true });
+            window.addEventListener('wheel', __linoMarkAfScroll, { capture: true, passive: true });
         \(patched)
           }
           function __linoIsLoginishInput(el) {

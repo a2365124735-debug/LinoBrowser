@@ -969,6 +969,16 @@
         }
       }
     },
+    "Advanced element blocking (JS)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级元素拦截（JS）"
+          }
+        }
+      }
+    },
     "Agent": {
       "localizations": {
         "en": {
@@ -7509,6 +7519,16 @@
         }
       }
     },
+    "Optional scriptlets and extended CSS. Off by default for smoother scrolling.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选的脚本与扩展 CSS 规则，默认关闭以保证流畅滚动。"
+          }
+        }
+      }
+    },
     "Or paste vless://, vmess://, trojan://, ss://, hy2://, socks5:// links": {
       "localizations": {
         "en": {
@@ -8293,6 +8313,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "代理模式"
+          }
+        }
+      }
+    },
+    "Pure native WebKit content blocker with zero page JS overhead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯原生 WebKit 内容拦截器，页面零 JS 注入开销。"
           }
         }
       }

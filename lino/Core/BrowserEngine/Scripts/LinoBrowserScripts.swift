@@ -217,6 +217,7 @@ enum LinoBrowserScripts {
         }
 
         window.addEventListener('scroll', onPassiveScroll, { capture: true, passive: true });
+        window.addEventListener('wheel', onPassiveScroll, { capture: true, passive: true });
 
         function flushMouseOver() {
             hoverProbeTimer = null;
@@ -248,6 +249,7 @@ enum LinoBrowserScripts {
         }
 
         function onMouseOut(event) {
+            if (scrollingUntil && performance.now() < scrollingUntil) return;
             lastOverTarget = null;
             pendingOverTarget = null;
             const related = event.relatedTarget;
@@ -296,7 +298,9 @@ enum LinoBrowserScripts {
         }
 
         let lastCapsKey = '';
-        function caps() {
+        let capsTimer = null;
+        function runCaps() {
+            capsTimer = null;
             const hasNext = !!findNextButton();
             const hasPrevious = !!findPrevButton();
             const key = hasNext + ':' + hasPrevious;
@@ -307,6 +311,14 @@ enum LinoBrowserScripts {
                 hasNext: hasNext,
                 hasPrevious: hasPrevious
             });
+        }
+        function caps() {
+            if (capsTimer !== null) return;
+            if (typeof window.requestIdleCallback === 'function') {
+                capsTimer = window.requestIdleCallback(runCaps, { timeout: 1000 });
+            } else {
+                capsTimer = setTimeout(runCaps, 250);
+            }
         }
 
         const isDecorativeVideo = (element) => {
@@ -374,16 +386,14 @@ enum LinoBrowserScripts {
             return false;
         }
 
-        function scheduleRemovalCheck() {
-            if (removalCheckTimer !== null || !hasAnyPlayingTrackedMedia()) return;
+        function scheduleRemovalCheck(allowWhenPaused = false) {
+            if (removalCheckTimer !== null) return;
+            if (!allowWhenPaused && !hasAnyPlayingTrackedMedia()) return;
+            if (trackedMediaElements.size === 0) return;
             removalCheckTimer = setTimeout(checkRemovedMedia, 2000);
         }
 
-        function checkRemovedMedia() {
-            removalCheckTimer = null;
-            if (trackedMediaElements.size === 0) {
-                return;
-            }
+        function pruneDisconnectedMedia() {
             let anyPlaying = false;
             for (const element of trackedMediaElements) {
                 if (!element.isConnected) {
@@ -393,6 +403,15 @@ enum LinoBrowserScripts {
                     anyPlaying = true;
                 }
             }
+            return anyPlaying;
+        }
+
+        function checkRemovedMedia() {
+            removalCheckTimer = null;
+            if (trackedMediaElements.size === 0) {
+                return;
+            }
+            const anyPlaying = pruneDisconnectedMedia();
             if (anyPlaying) {
                 scheduleRemovalCheck();
             }
@@ -400,6 +419,7 @@ enum LinoBrowserScripts {
 
         function trackPlayedMedia(element) {
             if (!element) return;
+            pruneDisconnectedMedia();
             trackedMediaElements.add(element);
             scheduleRemovalCheck();
         }
@@ -420,34 +440,48 @@ enum LinoBrowserScripts {
             element.addEventListener('pause', () => {
                 if (!element.__linoWasPlayed) return;
                 update();
-                if (!hasAnyPlayingTrackedMedia()) stopRemovalCheck();
+                const anyPlaying = pruneDisconnectedMedia();
+                if (!anyPlaying) {
+                    stopRemovalCheck();
+                    // One-shot deferred sweep so virtualized feeds (e.g. X) that pause then detach <video> don't leak it.
+                    if (trackedMediaElements.size > 0) scheduleRemovalCheck(true);
+                }
             });
             element.addEventListener('ended', () => {
                 if (!element.__linoWasPlayed) return;
                 post({ type: 'ended' });
-                if (!hasAnyPlayingTrackedMedia()) stopRemovalCheck();
+                const anyPlaying = pruneDisconnectedMedia();
+                if (!anyPlaying) {
+                    stopRemovalCheck();
+                    if (trackedMediaElements.size > 0) scheduleRemovalCheck(true);
+                }
             });
             element.addEventListener('loadedmetadata', () => {
-                if (!element.__linoWasPlayed && !(!element.paused && isEligibleMediaElement(element))) return;
-                if (!element.paused && isEligibleMediaElement(element)) {
+                const isVideo = element.tagName === 'VIDEO';
+                const eligiblePlaying = !element.paused && (isVideo ? !isDecorativeVideo(element) : isEligibleMediaElement(element));
+                if (!element.__linoWasPlayed && !eligiblePlaying) return;
+                if (eligiblePlaying) {
                     element.__linoWasPlayed = true;
                     trackPlayedMedia(element);
                 }
-                update();
+                update(eligiblePlaying ? isVideo : undefined);
             });
             element.addEventListener('resize', () => {
-                if (!element.__linoWasPlayed && !(!element.paused && isEligibleMediaElement(element))) return;
-                if (!element.paused && isEligibleMediaElement(element)) {
+                const isVideo = element.tagName === 'VIDEO';
+                const eligiblePlaying = !element.paused && (isVideo ? !isDecorativeVideo(element) : isEligibleMediaElement(element));
+                if (!element.__linoWasPlayed && !eligiblePlaying) return;
+                if (eligiblePlaying) {
                     element.__linoWasPlayed = true;
                     trackPlayedMedia(element);
                 }
-                update();
+                update(eligiblePlaying ? isVideo : undefined);
             });
             element.addEventListener('volumechange', () => {
-                if (!element.__linoWasPlayed && !element.muted && element.volume > 0 && !element.paused && isEligibleMediaElement(element)) {
+                const isVideo = element.tagName === 'VIDEO';
+                if (!element.__linoWasPlayed && !element.muted && element.volume > 0 && !element.paused && (isVideo ? !isDecorativeVideo(element) : isEligibleMediaElement(element))) {
                     element.__linoWasPlayed = true;
                     trackPlayedMedia(element);
-                    update();
+                    update(isVideo);
                     caps();
                     return;
                 }
@@ -457,7 +491,7 @@ enum LinoBrowserScripts {
             if (!element.paused && isEligibleMediaElement(element)) {
                 element.__linoWasPlayed = true;
                 trackPlayedMedia(element);
-                update();
+                update(element.tagName === 'VIDEO');
                 caps();
             }
         }
@@ -471,7 +505,7 @@ enum LinoBrowserScripts {
             if (!wasAttached && event.type === 'play' && isEligibleMediaElement(target)) {
                 target.__linoWasPlayed = true;
                 trackPlayedMedia(target);
-                post(stateFrom(target));
+                post(stateFrom(target, target.tagName === 'VIDEO'));
                 caps();
             }
         }

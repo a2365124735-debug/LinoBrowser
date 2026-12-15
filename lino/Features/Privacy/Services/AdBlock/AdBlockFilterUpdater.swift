@@ -296,21 +296,21 @@ final class AdBlockFilterUpdater {
             }
 
             if actionType == "css-display-none" {
-                if trigger["if-domain"] == nil, let selector = action["selector"] as? String {
-                    let filtered = filterSimpleGlobalCSSSelectors(selector)
+                // Drop unscoped global `css-display-none` rules (4,000+ selectors dumped into every page's StyleResolver).
+                // Keep only domain-scoped, non-`:has()` CSS rules so fast scrolling & virtualized DOM remounts stay smooth.
+                guard trigger["if-domain"] != nil else {
+                    continue
+                }
+                if let selector = action["selector"] as? String {
+                    let filtered = filterSafeDomainCSSSelectors(selector)
                     if filtered.isEmpty {
                         continue
                     }
                     action["selector"] = filtered
                     rule["action"] = action
                 }
-                // Keep rules as separate hashed entries. Merging into multi-KB selector strings
-                // made main-document StyleResolver slower (NewsSite/Speedometer regression).
                 if (trigger["url-filter"] as? String) == ".*" {
                     trigger["url-filter"] = "^https?://"
-                }
-                if trigger["if-domain"] == nil, trigger["load-context"] == nil {
-                    trigger["load-context"] = ["top-frame"]
                 }
                 if trigger["resource-type"] == nil {
                     trigger["resource-type"] = ["document"]
@@ -373,13 +373,179 @@ final class AdBlockFilterUpdater {
 
     private static func filterSimpleGlobalCSSSelectors(_ selector: String) -> String {
         var kept: [String] = []
-        for rawPart in selector.split(separator: ",") {
-            let trimmed = rawPart.trimmingCharacters(in: .whitespacesAndNewlines)
-            if isSimpleIDOrClassSelector(trimmed) {
-                kept.append(trimmed)
+        for rawPart in splitTopLevelCSSSelectors(selector) {
+            if isSimpleIDOrClassSelector(rawPart) {
+                kept.append(rawPart)
             }
         }
         return kept.joined(separator: ", ")
+    }
+
+    private static func filterSafeDomainCSSSelectors(_ selector: String) -> String {
+        var kept: [String] = []
+        for part in splitTopLevelCSSSelectors(selector) where !isPathologicalDomainCSSSelector(part) {
+            kept.append(part)
+        }
+        return kept.joined(separator: ", ")
+    }
+
+    /// Splits a comma-separated CSS selector list while ignoring commas inside `(...)`, `[...]`, or quotes.
+    private static func splitTopLevelCSSSelectors(_ selector: String) -> [String] {
+        var parts: [String] = []
+        var start = selector.startIndex
+        var parenDepth = 0
+        var bracketDepth = 0
+        var quote: Character?
+        var escaped = false
+
+        var idx = selector.startIndex
+        while idx < selector.endIndex {
+            let ch = selector[idx]
+            if escaped {
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if let q = quote {
+                if ch == q { quote = nil }
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+            } else if ch == "(" {
+                parenDepth += 1
+            } else if ch == ")" {
+                parenDepth = max(0, parenDepth - 1)
+            } else if ch == "[" {
+                bracketDepth += 1
+            } else if ch == "]" {
+                bracketDepth = max(0, bracketDepth - 1)
+            } else if ch == ",", parenDepth == 0, bracketDepth == 0 {
+                let piece = selector[start..<idx].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !piece.isEmpty { parts.append(piece) }
+                start = selector.index(after: idx)
+            }
+            idx = selector.index(after: idx)
+        }
+        let tail = selector[start...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty { parts.append(tail) }
+        return parts
+    }
+
+    /// Extracts the rightmost top-level compound selector (respecting `[...]`, `(...)`, and quotes).
+    private static func rightmostTopLevelCompound(_ selector: String) -> String {
+        let trimmed = selector.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lastCombinatorEnd = trimmed.startIndex
+        var parenDepth = 0
+        var bracketDepth = 0
+        var quote: Character?
+        var escaped = false
+
+        var idx = trimmed.startIndex
+        while idx < trimmed.endIndex {
+            let ch = trimmed[idx]
+            if escaped {
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if let q = quote {
+                if ch == q { quote = nil }
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+            } else if ch == "(" {
+                parenDepth += 1
+            } else if ch == ")" {
+                parenDepth = max(0, parenDepth - 1)
+            } else if ch == "[" {
+                bracketDepth += 1
+            } else if ch == "]" {
+                bracketDepth = max(0, bracketDepth - 1)
+            } else if parenDepth == 0, bracketDepth == 0,
+                      ch.isWhitespace || ch == ">" || ch == "+" || ch == "~"
+            {
+                lastCombinatorEnd = trimmed.index(after: idx)
+            }
+            idx = trimmed.index(after: idx)
+        }
+        return String(trimmed[lastCombinatorEnd...])
+    }
+
+    /// Returns `true` for domain-scoped CSS selectors that force WebKit's `StyleResolver` / `:has()`
+    /// invalidator into O(N) tag-bucket or subtree scans on every virtualized-list mutation (e.g. X replies):
+    /// - Unbucketed generic-tag `:has(...)` (e.g. `div[class^="css-"]:has(...)`, `div:has(...)`, `li:has(...)`).
+    /// - Descendant `:has(...)` containing attribute substring matchers (`*=`, `^=`, `$=`), e.g. `article[data-testid="tweet"]:has(path[d$="..."])`.
+    /// - Unbucketed key selectors matching `[class^=]`/`[class*=]`/`[style^=]`/`[style*=]` without `#id` or `.class`.
+    static func isPathologicalDomainCSSSelector(_ selector: String) -> Bool {
+        let trimmed = selector.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        // Drop all `:has(...)` selectors from WKContentRuleList — WebKit's `:has()` invalidator
+        // causes visible frame drops during rapid scroll & reverse-scroll virtualized DOM remounts.
+        if trimmed.contains(":has(") {
+            return true
+        }
+
+        let keyCompound = rightmostTopLevelCompound(trimmed)
+
+        // Key selector outside parens with no #id/.class that relies on attribute substring matching
+        // (*=, ^=, $=) or structural pseudo-classes (:first-child, :last-child, :empty, :only-child)
+        // forces WebKit StyleResolver into O(N) tag-bucket scans & sibling invalidations on virtualized scroll.
+        let keyWithoutParens = stripParenContents(keyCompound)
+        if !keyWithoutParens.contains("#"), !keyWithoutParens.contains(".") {
+            if keyWithoutParens.contains("*=")
+                || keyWithoutParens.contains("^=")
+                || keyWithoutParens.contains("$=")
+                || keyWithoutParens.contains(":first-child")
+                || keyWithoutParens.contains(":last-child")
+                || keyWithoutParens.contains(":only-child")
+                || keyWithoutParens.contains(":empty")
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private static func stripParenContents(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count)
+        var depth = 0
+        for ch in text {
+            if ch == "(" { depth += 1 }
+            else if ch == ")" { depth = max(0, depth - 1) }
+            else if depth == 0 { result.append(ch) }
+        }
+        return result
+    }
+
+    /// True when `subject` (the compound before `:has(`) has no `#id`, no `.class`, and no discriminating
+    /// attribute like `[data-testid="..."]` or `[role="..."]` — leaving WebKit to bucket it on a hot tag (`div`, `li`, etc.).
+    private static func isUnbucketedGenericTagSubject(_ subject: String) -> Bool {
+        let flat = stripParenContents(subject)
+        if flat.contains("#") || flat.contains(".") {
+            return false
+        }
+        // Extract leading tag name (before '[' or ':').
+        let tagEnd = flat.firstIndex(where: { $0 == "[" || $0 == ":" }) ?? flat.endIndex
+        let tag = String(flat[..<tagEnd]).lowercased()
+        let genericTags: Set<String> = ["", "*", "div", "span", "section", "article", "li", "ul", "p", "a", "body"]
+        guard genericTags.contains(tag) else { return false }
+
+        // If any bracket attribute is NOT a generic styling/layout attr (class/style/dir/aria-label), treat as bucketed.
+        var idx = tagEnd
+        while idx < flat.endIndex {
+            if flat[idx] == "[" {
+                guard let close = flat[idx...].firstIndex(of: "]") else { return true }
+                let attrInner = flat[flat.index(after: idx)..<close].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let attrNameEnd = attrInner.firstIndex(where: { $0 == "=" || $0 == "^" || $0 == "*" || $0 == "$" || $0 == "~" || $0 == "|" || $0.isWhitespace }) ?? attrInner.endIndex
+                let attrName = String(attrInner[..<attrNameEnd])
+                if attrName != "class" && attrName != "style" && attrName != "dir" && attrName != "aria-label" {
+                    return false
+                }
+                idx = flat.index(after: close)
+            } else {
+                idx = flat.index(after: idx)
+            }
+        }
+        return true
     }
 
     /// Matches pure O(1)-bucketed `#id` or `.class` selectors that WebKit indexes directly in `RuleSet` hash tables.

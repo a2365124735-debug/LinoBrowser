@@ -4,17 +4,20 @@ struct SpaceAdBlockSettings: Codable, Equatable, Hashable {
     var enabled: Bool
     var blockRegional: Bool
     var blockAnnoyances: Bool
+    var advancedBlocking: Bool
     var allowedDomains: [String]
 
     init(
         enabled: Bool = true,
         blockRegional: Bool = true,
         blockAnnoyances: Bool = false,
+        advancedBlocking: Bool = false,
         allowedDomains: [String] = []
     ) {
         self.enabled = enabled
         self.blockRegional = blockRegional
         self.blockAnnoyances = blockAnnoyances
+        self.advancedBlocking = advancedBlocking
         self.allowedDomains = Self.normalizedDomains(allowedDomains)
     }
 
@@ -22,6 +25,7 @@ struct SpaceAdBlockSettings: Codable, Equatable, Hashable {
         case enabled
         case blockRegional
         case blockAnnoyances
+        case advancedBlocking
         case allowedDomains
     }
 
@@ -30,6 +34,7 @@ struct SpaceAdBlockSettings: Codable, Equatable, Hashable {
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         blockRegional = try container.decodeIfPresent(Bool.self, forKey: .blockRegional) ?? true
         blockAnnoyances = try container.decodeIfPresent(Bool.self, forKey: .blockAnnoyances) ?? false
+        advancedBlocking = try container.decodeIfPresent(Bool.self, forKey: .advancedBlocking) ?? false
         let decodedDomains = try container.decodeIfPresent([String].self, forKey: .allowedDomains) ?? []
         allowedDomains = Self.normalizedDomains(decodedDomains)
     }
@@ -39,6 +44,7 @@ struct SpaceAdBlockSettings: Codable, Equatable, Hashable {
         try container.encode(enabled, forKey: .enabled)
         try container.encode(blockRegional, forKey: .blockRegional)
         try container.encode(blockAnnoyances, forKey: .blockAnnoyances)
+        try container.encode(advancedBlocking, forKey: .advancedBlocking)
         try container.encode(Self.normalizedDomains(allowedDomains), forKey: .allowedDomains)
     }
 

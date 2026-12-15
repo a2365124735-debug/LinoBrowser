@@ -279,7 +279,7 @@ struct SpacesSettingsView: View {
         SettingsCard(header: "Ad Blocking") {
             SettingsToggleRow(
                 title: "Enable Ad Blocking",
-                subtitle: "High-speed native WebKit blocker with scriptlets and cosmetic filtering.",
+                subtitle: "Pure native WebKit content blocker with zero page JS overhead.",
                 isOn: privacyBinding(for: container, keyPath: \.adBlock.enabled)
             )
 
@@ -300,6 +300,12 @@ struct SpacesSettingsView: View {
                     title: "Block annoyances & cookie popups",
                     subtitle: "Hides cookie consent banners, overlays, and social widgets.",
                     isOn: privacyBinding(for: container, keyPath: \.adBlock.blockAnnoyances)
+                )
+
+                SettingsToggleRow(
+                    title: "Advanced element blocking (JS)",
+                    subtitle: "Optional scriptlets and extended CSS. Off by default for smoother scrolling.",
+                    isOn: privacyBinding(for: container, keyPath: \.adBlock.advancedBlocking)
                 )
 
                 SettingsRow(title: "Filter Lists") {

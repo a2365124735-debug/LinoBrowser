@@ -46,8 +46,9 @@ final class AdBlockScriptletRuntime {
         {
             loadedVersion = payload.version
             for entry in payload.scriptlets {
+                let patchedScriptlet = Self.applyScriptletPerformancePatches(to: entry.scriptlet)
                 for name in entry.names {
-                    loadedMap[name] = entry.scriptlet
+                    loadedMap[name] = patchedScriptlet
                 }
             }
         }
@@ -81,27 +82,50 @@ final class AdBlockScriptletRuntime {
         return source
     }
 
-    /// Reduces main-thread overhead of `extended-css.min.js` on complex React/SPA timelines (e.g. X, Reddit, YouTube):
+    /// Throttles high-frequency AdGuard scriptlet MutationObservers across all complex sites
+    /// (e.g. Reddit `remove-class`/`hide-in-shadow-dom` at 20ms, YouTube/Zhihu `trusted-click-element`):
+    /// raises the 20ms DOM observer throttle to 600ms and skips callbacks during active scroll/wheel.
+    static func applyScriptletPerformancePatches(to rawScriptlet: String) -> String {
+        var patched = rawScriptlet
+        patched = patched.replacingOccurrences(
+            of: #"((function(){disconnect(),t(),connect()}),20)"#,
+            with: #"((function(){var _s=window.__linoAbScrollUntil||0;if(_s&&performance.now()<_s)return;disconnect(),t(),connect()}),600)"#
+        )
+        patched = patched.replacingOccurrences(
+            of: #"var bridgeObserver=new MutationObserver((function(mutations){triggerMainObserver(),"#,
+            with: #"var bridgeObserver=new MutationObserver((function(mutations){var _s=window.__linoAbScrollUntil||0;if(_s&&performance.now()<_s)return;triggerMainObserver(),"#
+        )
+        return patched
+    }
+
+    /// Reduces main-thread overhead of `extended-css.min.js` on complex React/SPA timelines (e.g. X, Reddit, YouTube, Bilibili, Weibo):
     /// 1. **Critical:** reuse a single `EventTracker` across MutationObserver callbacks (listener leak).
-    /// 2. Raises scan throttle and defers scans while the user is scrolling/wheeling.
-    /// 3. Dedupes `affectedElements.rules` pushes and disables per-node style MutationObservers (`jr`).
+    /// 2. Raises scan throttle, defers scans while scrolling/wheeling, and applies adaptive execution-time backoff on large DOMs.
+    /// 3. Dedupes `affectedElements.rules` pushes, prunes disconnected nodes in O(1) via `Set`, and disables per-node style MutationObservers (`jr`).
     /// 4. Stops observing `id`/`class` attribute mutations; trims high-frequency EventTracker listeners.
     static func applyExtendedCSSPerformancePatches(to rawSource: String) -> String {
         var patched = rawSource
         // Upstream leak: every mutation does `const r=new Mr; ... e.eventTracker=r` and never stops the previous
-        // tracker. Reuse one instance for the ExtendedCss lifetime (Dr() still stopTracking on dispose).
+        // tracker. Reuse one instance and disconnect the MutationObserver once a scan is scheduled so
+        // continuous infinite-scroll DOM churn stops firing MutationObserver until the scan finishes.
         patched = patched.replacingOccurrences(
             of: #"const r=new Mr;r.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||(e.eventTracker=r,e.scheduler.run())"#,
-            with: #"if(!e.eventTracker)e.eventTracker=new Mr;e.eventTracker.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||e.scheduler.run()"#
+            with: #"if(!e.eventTracker)e.eventTracker=new Mr;e.eventTracker.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||(Dr(e),e.scheduler.run())"#
         )
         patched = patched.replacingOccurrences(
             of: #"e(Ir,"THROTTLE_DELAY_MS",150);"#,
             with: #"e(Ir,"THROTTLE_DELAY_MS",1200);"#
         )
-        // Defer full-DOM rescans while scrolling — SPA feeds otherwise hitch every throttle window.
+        // Defer full-DOM rescans while scrolling, yield to idle time, and apply adaptive backoff when a scan exceeds 12ms
+        // so large non-virtualized DOMs (Bilibili, Weibo, Reddit, etc.) stop hitching on long scroll sessions.
         patched = patched.replacingOccurrences(
             of: #"executeCallback(){this.lastRunTime=performance.now(),Ar(this.timerId)&&(clearTimeout(this.timerId),delete this.timerId),this.callback()}"#,
-            with: #"executeCallback(){var _s=window.__linoAbScrollUntil||0;if(_s&&performance.now()<_s){this.timerId=window.setTimeout(this.executeCallback,Math.max(50,_s-performance.now()));return}this.lastRunTime=performance.now(),Ar(this.timerId)&&(clearTimeout(this.timerId),delete this.timerId),this.callback()}"#
+            with: #"executeCallback(){var _self=this,_now=performance.now(),_s=window.__linoAbScrollUntil||0,_cool=_self._linoNextAt||0,_wait=Math.max(_s,_cool);if(_wait&&_now<_wait){_self.timerId=window.setTimeout(_self.executeCallback,Math.max(120,_wait-_now));return}_self.lastRunTime=_now,Ar(_self.timerId)&&(clearTimeout(_self.timerId),delete _self.timerId);var _run=function(){var _t0=performance.now();_self.callback();var _dt=performance.now()-_t0;if(_dt>12){_self._linoNextAt=performance.now()+Math.min(12000,Math.round(_dt*50))}};if(typeof window.requestIdleCallback==="function"){window.requestIdleCallback(function(_d){var _n2=performance.now(),_s2=window.__linoAbScrollUntil||0;if((_s2&&_n2<_s2)||(_d&&!_d.didTimeout&&_d.timeRemaining()<6)){_self.timerId=window.setTimeout(_self.executeCallback,Math.max(200,_s2-_n2));return}_run()},{timeout:4000})}else{_run()}}"#
+        )
+        // Replace O(N^2) `t.includes(s.node)` with O(1) Set lookup and immediately prune detached nodes on infinite scroll.
+        patched = patched.replacingOccurrences(
+            of: #"let r=e.affectedElements.length;for(;r;){const s=e.affectedElements[r-1];if(!s)break;t.includes(s.node)?"#,
+            with: #"const _ts=new Set(t);let r=e.affectedElements.length;for(;r;){const s=e.affectedElements[r-1];if(!s)break;if(!s.node||!s.node.isConnected){e.affectedElements.splice(r-1,1);r-=1;continue}_ts.has(s.node)?"#
         )
         // Prevent unbounded rules[] growth on long-lived SPA documents.
         patched = patched.replacingOccurrences(
@@ -362,6 +386,15 @@ final class AdBlockScriptletRuntime {
                 )
             }
             if !scriptletCalls.isEmpty {
+                blocks.append("""
+                if (!window.__linoAbScrollHooked) {
+                    window.__linoAbScrollHooked = true;
+                    window.__linoAbScrollUntil = 0;
+                    var __linoMarkScroll = function () { window.__linoAbScrollUntil = performance.now() + 1400; };
+                    window.addEventListener('scroll', __linoMarkScroll, { capture: true, passive: true });
+                    window.addEventListener('wheel', __linoMarkScroll, { capture: true, passive: true });
+                }
+                """)
                 blocks.append(scriptletCalls.joined(separator: "\n"))
             }
         }
@@ -423,10 +456,13 @@ final class AdBlockScriptletRuntime {
             if (window !== window.top) return;
             var protocol = location.protocol;
             if (protocol !== 'http:' && protocol !== 'https:') return;
-            window.__linoAbScrollUntil = 0;
-            var markScroll = function () { window.__linoAbScrollUntil = performance.now() + 900; };
-            window.addEventListener('scroll', markScroll, { capture: true, passive: true });
-            window.addEventListener('wheel', markScroll, { capture: true, passive: true });
+            if (!window.__linoAbScrollHooked) {
+                window.__linoAbScrollHooked = true;
+                window.__linoAbScrollUntil = 0;
+                var markScroll = function () { window.__linoAbScrollUntil = performance.now() + 1400; };
+                window.addEventListener('scroll', markScroll, { capture: true, passive: true });
+                window.addEventListener('wheel', markScroll, { capture: true, passive: true });
+            }
             var rules = \(extRulesJSON);
             function applyExt() {
                 try {
@@ -466,8 +502,8 @@ final class AdBlockScriptletRuntime {
         return result
     }
 
-    /// True for rules whose selectors cannot be hashed into `#id`/`.class` buckets and instead sit on a
-    /// tag bucket with attribute substring matching (e.g. `div[class*=" "][style^="width: 1px; ..."]`).
+    /// True for rules whose selectors cannot be hashed into `#id`/`.class` buckets or trigger expensive
+    /// WebKit `StyleResolver` / `:has()` invalidations on growing SPAs.
     static func isPathologicalCSSSelectorRule(_ rule: String) -> Bool {
         let selectorPart: Substring
         if let brace = rule.firstIndex(of: "{") {

@@ -163,23 +163,6 @@ struct BrowserPageHostViewTests {
         #expect(first.frame == host.bounds)
     }
 
-    @Test func webKitPerformanceFeatureTuningAppliesDesiredFlags() {
-        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["LayerBasedSVGEngineEnabled"] == nil)
-        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["AggressiveTileRetentionEnabled"] == nil)
-        #expect(WebKitPerformanceFeatureTuning.desiredFeatures["PreferPageRenderingUpdatesNear60FPSEnabled"] == nil)
-
-        let prefs = WKPreferences()
-        WebKitPerformanceFeatureTuning.apply(to: prefs)
-        let values = WebKitPerformanceFeatureTuning.currentValues(on: prefs)
-        // When the system exposes a desired feature key, it must be forced off — empty map is OK
-        // (older WebKit), but a present key that stayed true means apply() silently failed.
-        for (key, desired) in WebKitPerformanceFeatureTuning.desiredFeatures {
-            if let value = values[key] {
-                #expect(value == desired, "feature \(key) should be \(desired)")
-            }
-        }
-    }
-
     @Test func navigationScriptAvoidsHoverRAFAndDebouncesReplaceState() {
         let navScript = LinoBrowserScripts.userScripts().first(where: { $0.name == "lino-navigation" })
         #expect(navScript != nil)
@@ -187,6 +170,8 @@ struct BrowserPageHostViewTests {
         #expect(source.contains("hoverProbeTimer"))
         #expect(!source.contains("hoverRafId"))
         #expect(source.contains("notifyChange(true, 250)"))
+        #expect(source.contains("pruneDisconnectedMedia()"))
+        #expect(source.contains("scheduleRemovalCheck(true)"))
     }
 
     @Test func mainWindowEnablesMouseMovedWithoutRootHostingWrapperAndRoutesClicks() async throws {
@@ -219,9 +204,6 @@ struct BrowserPageHostViewTests {
         window.contentView?.layoutSubtreeIfNeeded()
 
         let pageView = try #require(tab.browserPage?.contentView as? WKWebView)
-        // AppKit gesture deferrals (WKPressGestureRecognizer / WKPointerTracking / WKMouseTracking)
-        // must stay disabled so clicks and hover route via NSResponder (production suppress path).
-        #expect(WebKitAppKitGestureSuppression.enabledDeferringClickGestures(on: pageView).isEmpty)
         let cv = try #require(window.contentView)
         for point in [NSPoint(x: 360, y: 120), NSPoint(x: 600, y: 400), NSPoint(x: 950, y: 650)] {
             let hit = cv.hitTest(point)

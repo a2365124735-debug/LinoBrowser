@@ -292,6 +292,7 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         privacySettings: SpacePrivacySettings
     ) -> AdvancedScriptsCacheLookup {
         guard privacySettings.adBlock.enabled,
+              privacySettings.adBlock.advancedBlocking,
               !privacySettings.adBlock.isDomainAllowed(for: url),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
@@ -329,6 +330,7 @@ final class AdBlockEngine: ObservableObject, @unchecked Sendable {
         privacySettings: SpacePrivacySettings
     ) -> (scripts: [WKUserScript], fingerprint: String)? {
         guard privacySettings.adBlock.enabled,
+              privacySettings.adBlock.advancedBlocking,
               !privacySettings.adBlock.isDomainAllowed(for: url),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",

@@ -176,15 +176,19 @@ final class AdBlockEngineTests: XCTestCase {
         let leakNeedle =
             #"const r=new Mr;r.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||(e.eventTracker=r,e.scheduler.run())"#
         let reuseNeedle =
-            #"if(!e.eventTracker)e.eventTracker=new Mr;e.eventTracker.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||e.scheduler.run()"#
+            #"if(!e.eventTracker)e.eventTracker=new Mr;e.eventTracker.isIgnoredEventType()&&function(e){return!e.some((e=>"attributes"!==e.type))}(t)||(Dr(e),e.scheduler.run())"#
 
         XCTAssertTrue(raw.contains(leakNeedle), "Upstream extended-css still has EventTracker leak pattern")
         let patched = AdBlockScriptletRuntime.applyExtendedCSSPerformancePatches(to: raw)
         XCTAssertFalse(patched.contains(leakNeedle), "Leak pattern must be patched out")
-        XCTAssertTrue(patched.contains(reuseNeedle), "Patched source must reuse a single EventTracker")
+        XCTAssertTrue(patched.contains(reuseNeedle), "Patched source must reuse EventTracker and pause MutationObserver while scheduled")
         XCTAssertTrue(patched.contains(#"e(Ir,"THROTTLE_DELAY_MS",1200);"#))
         XCTAssertTrue(patched.contains("s.protectionObserver=null"))
         XCTAssertTrue(patched.contains("__linoAbScrollUntil") || patched.contains("window.__linoAbScrollUntil") || patched.contains("_s=window.__linoAbScrollUntil"))
+        XCTAssertTrue(patched.contains("requestIdleCallback"))
+        XCTAssertTrue(patched.contains("_linoNextAt"), "Adaptive execution-time backoff must be installed")
+        XCTAssertTrue(patched.contains("new Set(t)"), "O(1) Set lookup + disconnected node pruning must be installed")
+        XCTAssertTrue(patched.contains("!s.node.isConnected"))
         XCTAssertFalse(patched.contains("__linoAbInteractUntil"))
         XCTAssertTrue(
             AdBlockScriptletRuntime.isPathologicalCSSSelectorRule(
@@ -192,6 +196,16 @@ final class AdBlockEngineTests: XCTestCase {
             )
         )
         XCTAssertFalse(AdBlockScriptletRuntime.isPathologicalCSSSelectorRule(".ad-banner { display: none !important; }"))
+
+        // Verify bundled scriptlets (remove-class, trusted-click-element) get scroll-gated & throttled.
+        if let removeClass = AdBlockScriptletRuntime.shared.lookupScriptlet(named: "remove-class") {
+            XCTAssertFalse(removeClass.contains("disconnect(),t(),connect()}),20)"))
+            XCTAssertTrue(removeClass.contains("window.__linoAbScrollUntil"))
+            XCTAssertTrue(removeClass.contains("600)"))
+        }
+        if let trustedClick = AdBlockScriptletRuntime.shared.lookupScriptlet(named: "trusted-click-element") {
+            XCTAssertTrue(trustedClick.contains("window.__linoAbScrollUntil"))
+        }
     }
 
     func testExtendedCSSRunsOnlyInMainFrameAtDocumentEnd() throws {
@@ -347,30 +361,56 @@ final class AdBlockEngineTests: XCTestCase {
         let outData = try XCTUnwrap(result.json.data(using: .utf8))
         let outRules = try XCTUnwrap(JSONSerialization.jsonObject(with: outData) as? [[String: Any]])
         XCTAssertEqual(result.ruleCount, outRules.count)
-        XCTAssertEqual(outRules.count, 5)
+        XCTAssertEqual(outRules.count, 4)
 
-        // 0: global CSS kept only #ad-top, .banner-ad; https-only + top-frame + document (not coalesced)
-        XCTAssertEqual((outRules[0]["action"] as? [String: Any])?["selector"] as? String, "#ad-top, .banner-ad")
+        // 0: unscoped global CSS dropped; domain-scoped non-:has() CSS kept and scoped to ["document"]
+        XCTAssertEqual((outRules[0]["action"] as? [String: Any])?["selector"] as? String, "div[data-ad=\"1\"] > span.promo")
         XCTAssertEqual((outRules[0]["trigger"] as? [String: Any])?["resource-type"] as? [String], ["document"])
-        XCTAssertEqual((outRules[0]["trigger"] as? [String: Any])?["url-filter"] as? String, "^https?://")
-        XCTAssertEqual((outRules[0]["trigger"] as? [String: Any])?["load-context"] as? [String], ["top-frame"])
+        XCTAssertNil((outRules[0]["trigger"] as? [String: Any])?["load-context"])
 
-        // 1: domain-scoped CSS kept complex selector intact and added resource-type: ["document"]
-        XCTAssertEqual((outRules[1]["action"] as? [String: Any])?["selector"] as? String, "div[data-ad=\"1\"] > span.promo")
+        // 1: pre-block $elemhide exceptions coalesced + scoped to ["document"]
         XCTAssertEqual((outRules[1]["trigger"] as? [String: Any])?["resource-type"] as? [String], ["document"])
-        XCTAssertNil((outRules[1]["trigger"] as? [String: Any])?["load-context"])
+        XCTAssertEqual((outRules[1]["trigger"] as? [String: Any])?["if-domain"] as? [String], ["*site-a.com", "*site-b.com"])
 
-        // 2: pre-block $elemhide exceptions coalesced + scoped to ["document"]
-        XCTAssertEqual((outRules[2]["trigger"] as? [String: Any])?["resource-type"] as? [String], ["document"])
-        XCTAssertEqual((outRules[2]["trigger"] as? [String: Any])?["if-domain"] as? [String], ["*site-a.com", "*site-b.com"])
+        // 2: block rule has no resource-type forced
+        XCTAssertEqual((outRules[2]["action"] as? [String: Any])?["type"] as? String, "block")
+        XCTAssertNil((outRules[2]["trigger"] as? [String: Any])?["resource-type"])
 
-        // 3: block rule has no resource-type forced
-        XCTAssertEqual((outRules[3]["action"] as? [String: Any])?["type"] as? String, "block")
+        // 3: post-block allowlist exceptions coalesced without restricting resource-type
         XCTAssertNil((outRules[3]["trigger"] as? [String: Any])?["resource-type"])
+        XCTAssertEqual((outRules[3]["trigger"] as? [String: Any])?["if-domain"] as? [String], ["*allow-a.com", "*allow-b.com"])
 
-        // 4: post-block allowlist exceptions coalesced without restricting resource-type
-        XCTAssertNil((outRules[4]["trigger"] as? [String: Any])?["resource-type"])
-        XCTAssertEqual((outRules[4]["trigger"] as? [String: Any])?["if-domain"] as? [String], ["*allow-a.com", "*allow-b.com"])
+        // All `:has(...)` and unbucketed attribute-substring selectors are pruned while normal domain selectors stay intact.
+        XCTAssertTrue(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"article[data-testid="tweet"]:has(path[d$="10H8.996V8h7v7z"])"#
+        ))
+        XCTAssertTrue(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"div[data-testid="trend"]:has(> div[class]:only-child svg + span)"#
+        ))
+        XCTAssertTrue(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"div[data-testid="primaryColumn"] > div[class^="css-"][class*=" r-"][style^="background-color: rgb("]"#
+        ))
+        XCTAssertTrue(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"a[href*="src=promoted_trend_click"]"#
+        ))
+        XCTAssertTrue(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"div[data-testid="eventHero"]:first-child + div:last-child"#
+        ))
+        XCTAssertFalse(AdBlockFilterUpdater.isPathologicalDomainCSSSelector(
+            #"div[data-testid="cellInnerDiv"] > div > div[class] > div[class][data-testid="placementTracking"]"#
+        ))
+
+        // Verify advancedBlocking defaults to false (zero JS injection by default).
+        let defaultPrivacy = SpacePrivacySettings()
+        XCTAssertFalse(defaultPrivacy.adBlock.advancedBlocking)
+        if case let .hit(scripts) = AdBlockEngine.shared.cachedAdvancedUserScriptsIfReady(
+            for: URL(string: "https://example.com")!,
+            privacySettings: defaultPrivacy
+        ) {
+            XCTAssertNil(scripts)
+        } else {
+            XCTFail("Expected immediate .hit(nil) when advancedBlocking is disabled")
+        }
     }
 
     func testScriptletRuntimePrewarmAndSinglePassUpwardRewrite() throws {

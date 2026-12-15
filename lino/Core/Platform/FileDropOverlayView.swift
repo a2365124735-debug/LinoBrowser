@@ -16,6 +16,8 @@ import WebKit
 final class FileDropOverlayView: NSView {
     private weak var activeWebView: WKWebView?
     private weak var preparedWebView: WKWebView?
+    /// Optional fallback resolver when a non-modal overlay sits above the active WKWebView.
+    var activeWebViewProvider: (() -> WKWebView?)?
 
     private static let fileTypes: [NSPasteboard.PasteboardType] = [
         .fileURL,
@@ -100,6 +102,11 @@ final class FileDropOverlayView: NSView {
         }
     }
 
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        preparedWebView = nil
+        activeWebView = nil
+    }
+
     // MARK: - Routing
 
     private func updateDragTarget(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -124,13 +131,10 @@ final class FileDropOverlayView: NSView {
     }
 
     /// Resolve the page web view under a window-space drag location.
-    /// Hides this overlay briefly so `contentView.hitTest` can see chrome / WKWebView
-    /// underneath (same approach as cmux).
+    /// Never toggles `isHidden` mid-drag (hiding the active NSDraggingDestination can abort
+    /// AppKit's drag session; `hitTest` already returns `nil` so this view is transparent to hit-testing).
     func webViewUnderPoint(_ windowPoint: NSPoint) -> WKWebView? {
         guard let window, let contentView = window.contentView else { return nil }
-        let wasHidden = isHidden
-        isHidden = true
-        defer { isHidden = wasHidden }
 
         let point = contentView.convert(windowPoint, from: nil)
         var current: NSView? = contentView.hitTest(point)
@@ -139,6 +143,16 @@ final class FileDropOverlayView: NSView {
                 return webView
             }
             current = view.superview
+        }
+
+        if let active = activeWebViewProvider?(),
+           !active.isHidden,
+           active.window === window
+        {
+            let rectInWindow = active.convert(active.bounds, to: nil)
+            if rectInWindow.contains(windowPoint) {
+                return active
+            }
         }
         return nil
     }
