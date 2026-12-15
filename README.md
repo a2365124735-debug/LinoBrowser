@@ -79,4 +79,5 @@ The setup script installs required tooling via Homebrew and regenerates the Xcod
 ## License
 
 Lino Browser is licensed under [GPL-3.0](LICENSE). It is a modified fork of [Ora Browser](https://github.com/the-ora/browser) (GPL-3.0). Third-party libraries used by this project are licensed under their own open-source licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-本项目认可 Linuxdo 社区 ([Linuxdo](https://linux.do/)
+- 本项目认可 Linuxdo 社区 ([Linuxdo](https://linux.do/))
+
