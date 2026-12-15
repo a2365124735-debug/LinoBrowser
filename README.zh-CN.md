@@ -25,11 +25,13 @@ Lino Browser 是一款使用 SwiftUI、AppKit 和 WebKit 构建的 macOS 浏览�
 - 仓库：[the-lino/LinoBrowser](https://github.com/the-lino/LinoBrowser)
 - 组织：[the-lino](https://github.com/the-lino)
 - 当前版本：`1.0.0`
-- 平台：macOS 15 及以上，Apple Silicon
+- 平台：macOS 15 及以上（支持 Apple Silicon 与 Intel）
 
 ## 下载与安装
 
-1. 前往 [GitHub Releases](https://github.com/the-lino/LinoBrowser/releases/latest) 下载最新的 `Lino-Browser-x.y.z.dmg`。
+1. 前往 [GitHub Releases](https://github.com/the-lino/LinoBrowser/releases/latest) 按芯片架构下载对应安装包：
+   - **Apple Silicon（M 系列芯片）：** `Lino-Browser-x.y.z.dmg`
+   - **Intel（`x86_64`）：** `Lino-Browser-x.y.z-intel.dmg`
 2. 打开 DMG，将 **Lino.app** 拖入 **应用程序（Applications）** 文件夹。
 3. **首次打开（Gatekeeper 放行）：** 当前安装包使用本地临时签名（未经过 Apple 公证），macOS 可能会拦截首次启动。任选以下一种方法放行一次即可：
    - 双击 DMG 中 `打不开？ Can't open?` 文件夹里的 **`打开 Lino · Open Lino.command`**，或
@@ -39,7 +41,7 @@ Lino Browser 是一款使用 SwiftUI、AppKit 和 WebKit 构建的 macOS 浏览�
      xattr -dr com.apple.quarantine "/Applications/Lino.app"
      open "/Applications/Lino.app"
      ```
-4. 后续版本更新可通过应用内 Sparkle 2（EdDSA 签名校验 + 增量更新）直接完成，不再触发 Gatekeeper 拦截。
+4. Apple Silicon 版本后续更新可通过应用内 Sparkle 2（EdDSA 签名校验 + 增量更新）直接完成，不再触发 Gatekeeper 拦截；Intel 版本请从 [GitHub Releases](https://github.com/the-lino/LinoBrowser/releases/latest) 下载更新。
 
 ## 亮点
 
