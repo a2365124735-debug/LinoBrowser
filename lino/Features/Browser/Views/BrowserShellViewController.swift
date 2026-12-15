@@ -258,6 +258,9 @@ final class BrowserShellViewController: NSViewController {
             guard !hasModal else { return nil }
             return self.services.tabManager.activeTab?.browserPage?.contentView as? WKWebView
         }
+        fileDropOverlayView.onDragSessionEnded = { [weak self] in
+            self?.syncFileDropOverlayVisibility()
+        }
         view.addSubview(fileDropOverlayView)
 
         applyBackgroundTint()
@@ -414,6 +417,7 @@ final class BrowserShellViewController: NSViewController {
                 }
                 self.services.appState.showFinderIn = nil
                 self.injectSidebarMouseShield(visible: self.overlayState.showFloatingSidebar)
+                self.fileDropOverlayView.recoverIfIdle()
                 self.forceHideWindowOverlayIfIdle()
                 if let tab = newTab, !tab.isWebViewReady {
                     DispatchQueue.main.async {
@@ -437,7 +441,7 @@ final class BrowserShellViewController: NSViewController {
                 // visibilitychange may have missed.
                 guard let self else { return }
                 self.injectSidebarMouseShield(visible: self.overlayState.showFloatingSidebar)
-                self.forceHideWindowOverlayIfIdle()
+                self.recoverFileDropIfIdle()
             }
             .store(in: &cancellables)
 
@@ -548,6 +552,24 @@ final class BrowserShellViewController: NSViewController {
                 self.updateTrafficLightsIfNeeded(for: win, isFullscreen: false)
             }
         }
+        let didEnterObs = NotificationCenter.default.addObserver(
+            forName: NSWindow.didEnterFullScreenNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.recoverFileDropIfIdle()
+            }
+        }
+        let didExitObs = NotificationCenter.default.addObserver(
+            forName: NSWindow.didExitFullScreenNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.recoverFileDropIfIdle()
+            }
+        }
         let closeObs = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
@@ -557,7 +579,7 @@ final class BrowserShellViewController: NSViewController {
                 self?.services.unregisterHandlers()
             }
         }
-        windowObservers.append(contentsOf: [enterObs, exitObs, closeObs])
+        windowObservers.append(contentsOf: [enterObs, exitObs, didEnterObs, didExitObs, closeObs])
     }
 
     private func updateTrafficLightsIfNeeded(for window: NSWindow, isFullscreen: Bool) {
@@ -676,12 +698,34 @@ final class BrowserShellViewController: NSViewController {
     }
 
     private func syncFileDropOverlayVisibility() {
+        // Never hide the active NSDraggingDestination mid-drag; wait for onDragSessionEnded.
+        if fileDropOverlayView.isDragging {
+            if NSEvent.pressedMouseButtons == 0 {
+                fileDropOverlayView.recoverIfIdle()
+            } else {
+                return
+            }
+        }
         // Keep WKWebView as the topmost view during normal browsing; when idle, WKWebView receives Finder drops directly.
         let hasVisibleOverlay = !windowOverlayHostingView.isHidden
             || !toastOverlayHostingView.isHidden
             || contentPaneVC.hasVisibleTransientOverlay
         if fileDropOverlayView.isHidden == hasVisibleOverlay {
             fileDropOverlayView.isHidden = !hasVisibleOverlay
+        }
+    }
+
+    private func recoverFileDropIfIdle() {
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        fileDropOverlayView.recoverIfIdle()
+        layoutSubviews()
+        forceHideWindowOverlayIfIdle()
+        syncToastOverlayVisibility()
+        syncFileDropOverlayVisibility()
+        if let webView = services.tabManager.activeTab?.browserPage?.contentView as? WKWebView,
+           !webView.registeredDraggedTypes.contains(.fileURL)
+        {
+            webView.registerForDraggedTypes([.fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
         }
     }
 

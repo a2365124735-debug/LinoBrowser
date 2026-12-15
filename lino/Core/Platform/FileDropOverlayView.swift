@@ -16,6 +16,9 @@ import WebKit
 final class FileDropOverlayView: NSView {
     private weak var activeWebView: WKWebView?
     private weak var preparedWebView: WKWebView?
+    private(set) var isDragging = false
+    /// Called after an active drag session ends so the shell can safely hide this overlay.
+    var onDragSessionEnded: (() -> Void)?
     /// Optional fallback resolver when a non-modal overlay sits above the active WKWebView.
     var activeWebViewProvider: (() -> WKWebView?)?
 
@@ -44,13 +47,30 @@ final class FileDropOverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { false }
 
+    /// Self-heal stale drag state or missing drag-type registration when no mouse button is held.
+    /// Never touches drag registrations mid-drag (which can wedge macOS CoreDrag).
+    func recoverIfIdle() {
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        if isDragging || activeWebView != nil || preparedWebView != nil {
+            exitActiveWebView(nil)
+            preparedWebView = nil
+            isDragging = false
+        }
+        if !registeredDraggedTypes.contains(.fileURL) {
+            registerForDraggedTypes(Self.fileTypes)
+        }
+    }
+
     /// Clicks / scrolls must never land here — only registered drag types.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func resetCursorRects() {}
 
     // MARK: - NSDraggingDestination
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        updateDragTarget(sender)
+        isDragging = true
+        return updateDragTarget(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -60,6 +80,7 @@ final class FileDropOverlayView: NSView {
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
         exitActiveWebView(sender)
         preparedWebView = nil
+        finishDragSession()
     }
 
     override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
@@ -96,6 +117,7 @@ final class FileDropOverlayView: NSView {
         defer {
             preparedWebView = nil
             activeWebView = nil
+            finishDragSession()
         }
         if let webView = preparedWebView ?? activeWebView {
             webView.concludeDragOperation(sender)
@@ -105,6 +127,13 @@ final class FileDropOverlayView: NSView {
     override func draggingEnded(_ sender: any NSDraggingInfo) {
         preparedWebView = nil
         activeWebView = nil
+        finishDragSession()
+    }
+
+    private func finishDragSession() {
+        guard isDragging else { return }
+        isDragging = false
+        onDragSessionEnded?()
     }
 
     // MARK: - Routing
@@ -136,17 +165,19 @@ final class FileDropOverlayView: NSView {
     func webViewUnderPoint(_ windowPoint: NSPoint) -> WKWebView? {
         guard let window, let contentView = window.contentView else { return nil }
 
-        let point = contentView.convert(windowPoint, from: nil)
-        var current: NSView? = contentView.hitTest(point)
+        // hitTest(_:) expects a point in the receiver's superview coordinates (unflipped NSThemeFrame),
+        // not contentView's own coordinates (SwiftUI's root NSHostingView is flipped).
+        let pointInSuperview = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
+        var current: NSView? = contentView.hitTest(pointInSuperview)
         while let view = current {
-            if let webView = view as? WKWebView, !webView.isHidden, webView.window != nil {
+            if let webView = view as? WKWebView, !webView.isHiddenOrHasHiddenAncestor, webView.window != nil {
                 return webView
             }
             current = view.superview
         }
 
         if let active = activeWebViewProvider?(),
-           !active.isHidden,
+           !active.isHiddenOrHasHiddenAncestor,
            active.window === window
         {
             let rectInWindow = active.convert(active.bounds, to: nil)

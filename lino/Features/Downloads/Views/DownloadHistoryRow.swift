@@ -22,7 +22,7 @@ struct DownloadHistoryRow: View {
                     guard FileManager.default.fileExists(atPath: url.path) else {
                         return NSItemProvider()
                     }
-                    return NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
+                    return NSItemProvider(object: url as NSURL)
                 }
         } else {
             rowBody

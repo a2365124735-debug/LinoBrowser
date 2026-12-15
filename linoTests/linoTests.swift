@@ -680,6 +680,52 @@ struct LinoTests {
         #expect(overlay.isHidden == false)
         #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 150)) === webView)
         #expect(overlay.isHidden == false)
+
+        // Hidden ancestor (e.g. pageHostView hidden under StatusPageView) must not receive drops.
+        let hiddenHost = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        hiddenHost.isHidden = true
+        let hiddenWebView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        hiddenHost.addSubview(hiddenWebView)
+        window.contentView?.addSubview(hiddenHost)
+        blocker.removeFromSuperview()
+        webView.removeFromSuperview()
+        overlay.activeWebViewProvider = { hiddenWebView }
+        #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 150)) == nil)
+    }
+
+    @Test @MainActor func fileDropOverlayHitTestsFlippedContentViewWithoutDoubleFlip() {
+        // Mirrors SwiftUI WindowGroup whose root contentView is a flipped NSHostingView.
+        final class FlippedContentView: NSView {
+            override var isFlipped: Bool { true }
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let flippedContent = FlippedContentView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        window.contentView = flippedContent
+
+        // Top 100pt in flipped coordinates (y: 0..100 -> window y: 200..300) is chrome;
+        // bottom 200pt in flipped coordinates (y: 100..300 -> window y: 0..200) is WKWebView.
+        let topBar = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        let webView = WKWebView(frame: NSRect(x: 0, y: 100, width: 400, height: 200))
+        let overlay = FileDropOverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        flippedContent.addSubview(topBar)
+        flippedContent.addSubview(webView)
+        flippedContent.addSubview(overlay)
+
+        // Window point (200, 50) is in the bottom WKWebView; (200, 250) is in the top bar.
+        #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 50)) === webView)
+        #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 250)) == nil)
+
+        // Self-healing: if dragged types were ever stripped while idle, recoverIfIdle restores them.
+        overlay.unregisterDraggedTypes()
+        #expect(overlay.registeredDraggedTypes.isEmpty)
+        overlay.recoverIfIdle()
+        #expect(overlay.registeredDraggedTypes.contains(.fileURL))
     }
 
     @Test @MainActor func overlayScrimRemainsHitTargetInsidePassThroughHost() {

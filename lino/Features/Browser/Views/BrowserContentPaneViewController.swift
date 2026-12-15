@@ -134,13 +134,17 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        unregisterDraggedTypes()
+        if !registeredDraggedTypes.isEmpty {
+            unregisterDraggedTypes()
+        }
         refreshOverlayRegions()
     }
 
     override func layout() {
         super.layout()
-        unregisterDraggedTypes()
+        if !registeredDraggedTypes.isEmpty {
+            unregisterDraggedTypes()
+        }
         refreshOverlayRegions()
     }
 

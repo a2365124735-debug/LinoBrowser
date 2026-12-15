@@ -74,6 +74,7 @@ struct SidebarView: View {
                     .scaleEffect(CGFloat(1.0) - 0.06 * progress, anchor: .center)
                     .opacity(CGFloat(1.0) - 0.5 * progress)
                     .allowsHitTesting(progress < 0.5)
+                    .simultaneousGesture(downloadsNavigationGesture(width: width))
 
                 // Downloads history - mounted on demand while preserving the exact slide transition
                 if isShowingDownloads || dragOffset != 0 || keepDownloadsMounted {
@@ -86,8 +87,6 @@ struct SidebarView: View {
                 }
             }
             .clipped()
-            // Swipe-to-dismiss gesture on the whole sidebar when downloads is showing
-            .simultaneousGesture(downloadsNavigationGesture(width: width))
             .onChange(of: isShowingDownloads) { _, showing in
                 syncDownloadsMountState(showing: showing, dragOffset: dragOffset)
             }
