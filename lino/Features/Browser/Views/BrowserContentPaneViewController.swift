@@ -321,9 +321,6 @@ final class BrowserContentPaneViewController: NSViewController {
 
     var onCardGeometryDidChange: (() -> Void)?
     var onTransientOverlayVisibilityDidChange: (() -> Void)?
-    var hasVisibleTransientOverlay: Bool {
-        transientOverlayHostingView != nil && !transientOverlayHostingView.isHidden
-    }
 
     init(services: WindowServicesHost) {
         self.services = services

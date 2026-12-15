@@ -7,8 +7,6 @@ struct FloatingSidebarOverlay: View {
     @Binding var showFloatingSidebar: Bool
     @Binding var isMouseOverSidebar: Bool
 
-    let isDownloadsOpen: Bool
-
     @State private var dragWidth: CGFloat?
 
     var body: some View {
@@ -69,9 +67,6 @@ struct FloatingSidebarOverlay: View {
                         get: { showFloatingSidebar },
                         set: { newValue in
                             isMouseOverSidebar = newValue
-                            if !newValue, isDownloadsOpen {
-                                return
-                            }
                             showFloatingSidebar = newValue
                         }
                     ),

@@ -3,23 +3,22 @@ import WebKit
 
 /// Transparent window overlay that captures Finder → page file drops.
 ///
-/// Pattern (cmux `FileDropOverlayView` / SkimDown `DragOverlayView`):
-/// - `hitTest` always returns `nil` so clicks, scrolls, and cursor rects fall through.
-/// - `registerForDraggedTypes` + top Z-order make AppKit deliver the drag lifecycle here
-///   (DnD routing uses registered types, not hitTest).
-/// - Forward `draggingEntered/Updated/…` to the `WKWebView` under the cursor so HTML5
-///   `dragenter` / `drop` fire on the page.
-///
-/// This replaces the fragile PassThrough pasteboard / session bypass that was blocking
-/// overlay buttons after stale `.drag` pasteboard data.
+/// Follows cmux `FileDropOverlayView` + mygo surface drag forwarding:
+/// - `hitTest` claims only during a pointer-drag whose `.drag` pasteboard has file URLs
+///   (cmux). Clicks otherwise pass through.
+/// - Mouse events that still land here (stale pasteboard / tracking retarget) are forwarded
+///   to the view under the cursor (cmux hide-hitTest-unhide), so chrome stays clickable.
+/// - Forward the AppKit drag lifecycle to the `WKWebView` under the cursor.
+/// - Rewrite WebKit's hover/`prepare` answers (mygo): WebKit returns `.none` / `false` while
+///   the page handles the drop asynchronously; returning those to AppKit aborts the drop.
 @MainActor
 final class FileDropOverlayView: NSView {
     private weak var activeWebView: WKWebView?
     private weak var preparedWebView: WKWebView?
+    private var isForwardingMouseEvent = false
+    private weak var forwardedMouseDragTarget: NSView?
     private(set) var isDragging = false
-    /// Called after an active drag session ends so the shell can safely hide this overlay.
-    var onDragSessionEnded: (() -> Void)?
-    /// Optional fallback resolver when a non-modal overlay sits above the active WKWebView.
+    /// Optional fallback when a non-modal overlay sits above the active WKWebView.
     var activeWebViewProvider: (() -> WKWebView?)?
 
     private static let fileTypes: [NSPasteboard.PasteboardType] = [
@@ -47,8 +46,7 @@ final class FileDropOverlayView: NSView {
 
     override var acceptsFirstResponder: Bool { false }
 
-    /// Self-heal stale drag state or missing drag-type registration when no mouse button is held.
-    /// Never touches drag registrations mid-drag (which can wedge macOS CoreDrag).
+    /// Self-heal stale drag state or missing registration when no mouse button is held.
     func recoverIfIdle() {
         guard NSEvent.pressedMouseButtons == 0 else { return }
         if isDragging || activeWebView != nil || preparedWebView != nil {
@@ -56,15 +54,137 @@ final class FileDropOverlayView: NSView {
             preparedWebView = nil
             isDragging = false
         }
+        forwardedMouseDragTarget = nil
         if !registeredDraggedTypes.contains(.fileURL) {
             registerForDraggedTypes(Self.fileTypes)
         }
     }
 
-    /// Clicks / scrolls must never land here — only registered drag types.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    // MARK: - Hit testing (cmux)
+
+    /// Pure policy for tests / callers: claim only on pointer-drag + file pasteboard.
+    static func shouldClaimHitTest(
+        eventType: NSEvent.EventType?,
+        pasteboardTypes: [NSPasteboard.PasteboardType]?
+    ) -> Bool {
+        switch eventType {
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            break
+        default:
+            return false
+        }
+        return hasFileURL(pasteboardTypes)
+    }
+
+    static func hasFileURL(_ pasteboardTypes: [NSPasteboard.PasteboardType]?) -> Bool {
+        guard let pasteboardTypes else { return false }
+        let fileTypes: Set<NSPasteboard.PasteboardType> = [
+            .fileURL,
+            NSPasteboard.PasteboardType("public.file-url"),
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
+            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type"),
+            NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData"),
+            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-name"),
+        ]
+        return pasteboardTypes.contains { fileTypes.contains($0) }
+    }
+
+    /// mygo: WebKit answers `.none` while the page handles the drag asynchronously.
+    static func operationForPageForward(
+        webKitAnswer: NSDragOperation,
+        sourceMask: NSDragOperation
+    ) -> NSDragOperation {
+        webKitAnswer.isEmpty ? sourceMask : webKitAnswer
+    }
+
+    /// mygo: WebKit answers false from prepare even when the page will take the drop.
+    static func acceptPrepareForPageForward(hasWebView: Bool) -> Bool {
+        hasWebView
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // `point` is in superview coordinates. Shell sizes this view to the content card only.
+        guard frame.contains(point) else { return nil }
+        let types = NSPasteboard(name: .drag).types
+        guard Self.shouldClaimHitTest(eventType: NSApp.currentEvent?.type, pasteboardTypes: types) else {
+            return nil
+        }
+        return self
+    }
 
     override func resetCursorRects() {}
+
+    // MARK: - Mouse forwarding (cmux)
+
+    /// Safety net when we become the mouse target (file-drag claim or stale pasteboard).
+    private func forwardEvent(_ event: NSEvent) {
+        guard !isForwardingMouseEvent else { return }
+        guard let window, let contentView = window.contentView else { return }
+
+        isForwardingMouseEvent = true
+        isHidden = true
+        defer {
+            isHidden = false
+            isForwardingMouseEvent = false
+        }
+
+        let target: NSView?
+        switch event.type {
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+             .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            if let activeTarget = forwardedMouseDragTarget, activeTarget.window != nil {
+                target = activeTarget
+            } else {
+                let point = contentView.convert(event.locationInWindow, from: nil)
+                target = contentView.hitTest(point)
+            }
+        default:
+            let point = contentView.convert(event.locationInWindow, from: nil)
+            target = contentView.hitTest(point)
+        }
+
+        guard let target, target !== self else {
+            if event.type == .leftMouseUp || event.type == .rightMouseUp || event.type == .otherMouseUp {
+                forwardedMouseDragTarget = nil
+            }
+            return
+        }
+
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            forwardedMouseDragTarget = target
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            forwardedMouseDragTarget = nil
+        default:
+            break
+        }
+
+        switch event.type {
+        case .leftMouseDown: target.mouseDown(with: event)
+        case .leftMouseUp: target.mouseUp(with: event)
+        case .leftMouseDragged: target.mouseDragged(with: event)
+        case .rightMouseDown: target.rightMouseDown(with: event)
+        case .rightMouseUp: target.rightMouseUp(with: event)
+        case .rightMouseDragged: target.rightMouseDragged(with: event)
+        case .otherMouseDown: target.otherMouseDown(with: event)
+        case .otherMouseUp: target.otherMouseUp(with: event)
+        case .otherMouseDragged: target.otherMouseDragged(with: event)
+        case .scrollWheel: target.scrollWheel(with: event)
+        default: break
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) { forwardEvent(event) }
+    override func mouseUp(with event: NSEvent) { forwardEvent(event) }
+    override func mouseDragged(with event: NSEvent) { forwardEvent(event) }
+    override func rightMouseDown(with event: NSEvent) { forwardEvent(event) }
+    override func rightMouseUp(with event: NSEvent) { forwardEvent(event) }
+    override func rightMouseDragged(with event: NSEvent) { forwardEvent(event) }
+    override func otherMouseDown(with event: NSEvent) { forwardEvent(event) }
+    override func otherMouseUp(with event: NSEvent) { forwardEvent(event) }
+    override func otherMouseDragged(with event: NSEvent) { forwardEvent(event) }
+    override func scrollWheel(with event: NSEvent) { forwardEvent(event) }
 
     // MARK: - NSDraggingDestination
 
@@ -78,7 +198,10 @@ final class FileDropOverlayView: NSView {
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
-        exitActiveWebView(sender)
+        // After a delivered drop AppKit may still send exited; the page must not hear leave.
+        if preparedWebView == nil {
+            exitActiveWebView(sender)
+        }
         preparedWebView = nil
         finishDragSession()
     }
@@ -92,10 +215,12 @@ final class FileDropOverlayView: NSView {
         }
         if activeWebView !== webView {
             exitActiveWebView(sender)
+            activeWebView = webView
         }
-        let accepted = webView.prepareForDragOperation(sender)
-        preparedWebView = accepted ? webView : nil
-        return accepted
+        // Still notify WebKit, then accept on the page's behalf so perform arrives.
+        _ = webView.prepareForDragOperation(sender)
+        preparedWebView = webView
+        return Self.acceptPrepareForPageForward(hasWebView: true)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
@@ -105,6 +230,7 @@ final class FileDropOverlayView: NSView {
             exitActiveWebView(sender)
             return false
         }
+        preparedWebView = webView
         let handled = webView.performDragOperation(sender)
         if !handled {
             preparedWebView = nil
@@ -133,7 +259,6 @@ final class FileDropOverlayView: NSView {
     private func finishDragSession() {
         guard isDragging else { return }
         isDragging = false
-        onDragSessionEnded?()
     }
 
     // MARK: - Routing
@@ -145,11 +270,17 @@ final class FileDropOverlayView: NSView {
             activeWebView = nil
         }
         guard let webView else { return [] }
+        let op: NSDragOperation
         if activeWebView !== webView {
             activeWebView = webView
-            return webView.draggingEntered(sender)
+            op = webView.draggingEntered(sender)
+        } else {
+            op = webView.draggingUpdated(sender)
         }
-        return webView.draggingUpdated(sender)
+        return Self.operationForPageForward(
+            webKitAnswer: op,
+            sourceMask: sender.draggingSourceOperationMask
+        )
     }
 
     private func exitActiveWebView(_ sender: (any NSDraggingInfo)?) {
@@ -160,15 +291,19 @@ final class FileDropOverlayView: NSView {
     }
 
     /// Resolve the page web view under a window-space drag location.
-    /// Never toggles `isHidden` mid-drag (hiding the active NSDraggingDestination can abort
-    /// AppKit's drag session; `hitTest` already returns `nil` so this view is transparent to hit-testing).
     func webViewUnderPoint(_ windowPoint: NSPoint) -> WKWebView? {
         guard let window, let contentView = window.contentView else { return nil }
 
         // hitTest(_:) expects a point in the receiver's superview coordinates (unflipped NSThemeFrame),
         // not contentView's own coordinates (SwiftUI's root NSHostingView is flipped).
         let pointInSuperview = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
-        var current: NSView? = contentView.hitTest(pointInSuperview)
+        // Temporarily hide so we don't hit ourselves when claiming during a file drag.
+        let wasHidden = isHidden
+        isHidden = true
+        let hit = contentView.hitTest(pointInSuperview)
+        isHidden = wasHidden
+
+        var current: NSView? = hit
         while let view = current {
             if let webView = view as? WKWebView, !webView.isHiddenOrHasHiddenAncestor, webView.window != nil {
                 return webView

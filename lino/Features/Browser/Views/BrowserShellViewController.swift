@@ -74,8 +74,8 @@ final class BrowserShellViewController: NSViewController {
     /// Toasts live in their own pass-through host so a download toast never blocks
     /// sidebar / content clicks the way the modal overlay layer would.
     private var toastOverlayHostingView: PassThroughHostingView<AnyView>!
-    /// Topmost hitTest-nil overlay that captures Finder file drops and forwards them
-    /// to the WKWebView under the cursor (cmux / SkimDown pattern).
+    /// Above SwiftUI hosts over the web card only (not sidebar). Claims hitTest during
+    /// file pointer-drags (cmux) and forwards the drag lifecycle to WKWebView (mygo).
     private let fileDropOverlayView = FileDropOverlayView(frame: .zero)
     private let overlayState = WindowOverlayUIState()
     private let sidebarEdgeTriggerView = EdgeHoverTriggerNSView()
@@ -202,7 +202,7 @@ final class BrowserShellViewController: NSViewController {
             self?.syncCardShadowFrame()
         }
         contentPaneVC.onTransientOverlayVisibilityDidChange = { [weak self] in
-            self?.syncFileDropOverlayVisibility()
+            self?.ensureFileDropOverlayReady()
         }
 
         configureSplitOrder(for: services.sidebarManager.sidebarPosition)
@@ -249,7 +249,7 @@ final class BrowserShellViewController: NSViewController {
         view.addSubview(urlBarEdgeTriggerView)
         view.addSubview(windowOverlayHostingView)
         view.addSubview(toastOverlayHostingView)
-        // Must stay above all SwiftUI overlay hosts so AppKit DnD Z-order hits here first.
+        // Always above SwiftUI hosts. hitTest claims only during file pointer-drags (cmux).
         fileDropOverlayView.activeWebViewProvider = { [weak self] in
             guard let self else { return nil }
             let hasModal = (self.services.appState.showLauncher && self.services.tabManager.activeTab != nil)
@@ -258,13 +258,10 @@ final class BrowserShellViewController: NSViewController {
             guard !hasModal else { return nil }
             return self.services.tabManager.activeTab?.browserPage?.contentView as? WKWebView
         }
-        fileDropOverlayView.onDragSessionEnded = { [weak self] in
-            self?.syncFileDropOverlayVisibility()
-        }
         view.addSubview(fileDropOverlayView)
 
         applyBackgroundTint()
-        syncFileDropOverlayVisibility()
+        ensureFileDropOverlayReady()
     }
 
     private func buildSidebarRoot() -> AnyView {
@@ -694,24 +691,15 @@ final class BrowserShellViewController: NSViewController {
 
     private func syncToastOverlayVisibility() {
         toastOverlayHostingView.isHidden = ToastManager.shared.toasts.isEmpty
-        syncFileDropOverlayVisibility()
     }
 
-    private func syncFileDropOverlayVisibility() {
-        // Never hide the active NSDraggingDestination mid-drag; wait for onDragSessionEnded.
-        if fileDropOverlayView.isDragging {
-            if NSEvent.pressedMouseButtons == 0 {
-                fileDropOverlayView.recoverIfIdle()
-            } else {
-                return
-            }
+    /// Overlay stays visible always; clicks pass through via hitTest. No dual path with WKWebView.
+    private func ensureFileDropOverlayReady() {
+        if fileDropOverlayView.isDragging, NSEvent.pressedMouseButtons == 0 {
+            fileDropOverlayView.recoverIfIdle()
         }
-        // Keep WKWebView as the topmost view during normal browsing; when idle, WKWebView receives Finder drops directly.
-        let hasVisibleOverlay = !windowOverlayHostingView.isHidden
-            || !toastOverlayHostingView.isHidden
-            || contentPaneVC.hasVisibleTransientOverlay
-        if fileDropOverlayView.isHidden == hasVisibleOverlay {
-            fileDropOverlayView.isHidden = !hasVisibleOverlay
+        if fileDropOverlayView.isHidden {
+            fileDropOverlayView.isHidden = false
         }
     }
 
@@ -721,12 +709,7 @@ final class BrowserShellViewController: NSViewController {
         layoutSubviews()
         forceHideWindowOverlayIfIdle()
         syncToastOverlayVisibility()
-        syncFileDropOverlayVisibility()
-        if let webView = services.tabManager.activeTab?.browserPage?.contentView as? WKWebView,
-           !webView.registeredDraggedTypes.contains(.fileURL)
-        {
-            webView.registerForDraggedTypes([.fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType")])
-        }
+        ensureFileDropOverlayReady()
     }
 
     private func syncWindowOverlayVisibility() {
@@ -763,11 +746,9 @@ final class BrowserShellViewController: NSViewController {
         overlayHideWorkItem = nil
         if needsOverlay {
             windowOverlayHostingView.isHidden = false
-            syncFileDropOverlayVisibility()
         } else if !windowOverlayHostingView.isHidden {
             let workItem = DispatchWorkItem { [weak self] in
                 self?.windowOverlayHostingView.isHidden = true
-                self?.syncFileDropOverlayVisibility()
             }
             overlayHideWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
@@ -871,7 +852,6 @@ final class BrowserShellViewController: NSViewController {
             }()
         if !needsOverlay {
             windowOverlayHostingView.isHidden = true
-            syncFileDropOverlayVisibility()
         }
     }
 
@@ -905,8 +885,10 @@ final class BrowserShellViewController: NSViewController {
         if toastOverlayHostingView.frame != bounds {
             toastOverlayHostingView.frame = bounds
         }
-        if fileDropOverlayView.frame != bounds {
-            fileDropOverlayView.frame = bounds
+        // Cover the web card only — never the sidebar — so chrome clicks cannot be eaten.
+        let cardFrame = contentPaneVC.cardClipView.convert(contentPaneVC.cardClipView.bounds, to: view)
+        if fileDropOverlayView.frame != cardFrame {
+            fileDropOverlayView.frame = cardFrame
         }
         // DnD Z-order: keep the file-drop overlay above every SwiftUI host.
         if view.subviews.last !== fileDropOverlayView {
@@ -1025,8 +1007,7 @@ private struct WindowOverlaysSwiftUIView: View {
                 if sidebarManager.isSidebarHidden {
                     FloatingSidebarOverlay(
                         showFloatingSidebar: $overlayState.showFloatingSidebar,
-                        isMouseOverSidebar: $overlayState.isMouseOverSidebar,
-                        isDownloadsOpen: downloadManager.isShowingDownloadsHistory
+                        isMouseOverSidebar: $overlayState.isMouseOverSidebar
                     )
                 }
 

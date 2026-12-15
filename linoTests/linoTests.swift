@@ -661,7 +661,12 @@ struct LinoTests {
 
     @Test @MainActor func fileDropOverlayPassesClicksAndRegistersFileTypes() {
         let overlay = FileDropOverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        // Idle / click: never claim (cmux pointerDrag-only policy).
         #expect(overlay.hitTest(NSPoint(x: 200, y: 150)) == nil)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDown, pasteboardTypes: [.fileURL]) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseUp, pasteboardTypes: [.fileURL]) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDragged, pasteboardTypes: nil) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDragged, pasteboardTypes: [.fileURL]))
         #expect(overlay.registeredDraggedTypes.contains(.fileURL))
 
         let window = NSWindow(
@@ -691,6 +696,14 @@ struct LinoTests {
         webView.removeFromSuperview()
         overlay.activeWebViewProvider = { hiddenWebView }
         #expect(overlay.webViewUnderPoint(NSPoint(x: 200, y: 150)) == nil)
+    }
+
+    @Test @MainActor func fileDropOverlayRewritesWebKitNoneAndPrepareFalse() {
+        // mygo: intermediary must not forward WebKit's async none/false to AppKit.
+        #expect(FileDropOverlayView.operationForPageForward(webKitAnswer: [], sourceMask: .copy) == .copy)
+        #expect(FileDropOverlayView.operationForPageForward(webKitAnswer: .copy, sourceMask: .generic) == .copy)
+        #expect(FileDropOverlayView.acceptPrepareForPageForward(hasWebView: true))
+        #expect(FileDropOverlayView.acceptPrepareForPageForward(hasWebView: false) == false)
     }
 
     @Test @MainActor func fileDropOverlayHitTestsFlippedContentViewWithoutDoubleFlip() {
@@ -2319,5 +2332,92 @@ struct LinoTests {
         media.receive(event: playing, from: tab)
         #expect(media.isVisible)
         #expect(media.visibleSessions.count == 1)
+    }
+
+    @Test @MainActor func passThroughHostingViewClaimsFloatingSidebarDownloadsHitsAndPassesThroughOutside() throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let container = TabContainer(name: "Main", emoji: "🌐")
+        modelContext.insert(container)
+        try modelContext.save()
+
+        let media = MediaController()
+        let tabManager = TabManager(
+            modelContainer: modelContainer,
+            modelContext: modelContext,
+            mediaController: media
+        )
+        let historyManager = HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
+        let downloadManager = DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
+        let appState = AppState()
+        let privacyMode = PrivacyMode(isPrivate: false)
+        let sidebarManager = SidebarManager()
+        let toolbarManager = ToolbarManager()
+        downloadManager.isShowingDownloadsHistory = true
+
+        let floating = ZStack(alignment: .leading) {
+            Color.clear.allowsHitTesting(false)
+            FloatingSidebar()
+                .frame(width: 260, height: 600)
+                .environmentObject(tabManager)
+                .environmentObject(historyManager)
+                .environmentObject(downloadManager)
+                .environmentObject(appState)
+                .environmentObject(privacyMode)
+                .environmentObject(media)
+                .environmentObject(sidebarManager)
+                .environmentObject(toolbarManager)
+                .modelContainer(modelContainer)
+        }
+        .frame(width: 800, height: 600)
+
+        let passThrough = PassThroughHostingView(rootView: floating)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = passThrough
+        passThrough.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        passThrough.layoutSubtreeIfNeeded()
+
+        // Bottom-left "< Spaces" button and top-right header controls in Downloads must hit
+        // PassThroughHostingView itself so SwiftUI delivers clicks (not nil, not NSPageView).
+        #expect(passThrough.hitTest(NSPoint(x: 45, y: 28)) === passThrough)
+        #expect(passThrough.hitTest(NSPoint(x: 220, y: 575)) === passThrough)
+        // Outside the floating sidebar must still pass through to the web page underneath.
+        #expect(passThrough.hitTest(NSPoint(x: 500, y: 300)) == nil)
+
+        // Docked sidebar (plain NSHostingView) must also deliver Downloads footer clicks
+        // to the outer hosting view rather than NSPageView while NSPageView remains visible.
+        let docked = SidebarView()
+            .frame(width: 260, height: 600)
+            .environmentObject(tabManager)
+            .environmentObject(historyManager)
+            .environmentObject(downloadManager)
+            .environmentObject(appState)
+            .environmentObject(privacyMode)
+            .environmentObject(media)
+            .environmentObject(sidebarManager)
+            .environmentObject(toolbarManager)
+            .modelContainer(modelContainer)
+        let dockedHost = NSHostingView(rootView: docked)
+        let dockedWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        dockedWindow.isReleasedWhenClosed = false
+        defer { dockedWindow.close() }
+        dockedWindow.contentView = dockedHost
+        dockedHost.frame = NSRect(x: 0, y: 0, width: 260, height: 600)
+        dockedHost.layoutSubtreeIfNeeded()
+
+        #expect(dockedHost.hitTest(NSPoint(x: 45, y: 28)) === dockedHost)
+        #expect(dockedHost.hitTest(NSPoint(x: 220, y: 575)) === dockedHost)
     }
 }

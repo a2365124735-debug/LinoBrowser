@@ -3,6 +3,7 @@ import SwiftUI
 struct DownloadsHistoryView: View {
     @EnvironmentObject var downloadManager: DownloadManager
     @EnvironmentObject var sidebarManager: SidebarManager
+    @EnvironmentObject var toolbarManager: ToolbarManager
     @EnvironmentObject var appState: AppState
     @Environment(\.theme) private var theme
 
@@ -24,7 +25,10 @@ struct DownloadsHistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.top, 4)
         .background(theme.subtleWindowBackgroundColor)
-        .background(BlurEffectView(material: .underWindowBackground, blendingMode: .behindWindow))
+        .background {
+            BlurEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Header
@@ -35,6 +39,16 @@ struct DownloadsHistoryView: View {
             if sidebarManager.sidebarPosition != .secondary {
                 WindowControls(isFullscreen: appState.isFullscreen)
                     .frame(height: 30)
+            }
+
+            if toolbarManager.isToolbarHidden, sidebarManager.sidebarPosition == .primary {
+                URLBarButton(
+                    systemName: "sidebar.left",
+                    isEnabled: true,
+                    foregroundColor: theme.foreground.opacity(0.7),
+                    action: { sidebarManager.toggleSidebar() }
+                )
+                .linoShortcutHelp("Toggle Sidebar", for: KeyboardShortcuts.App.toggleSidebar)
             }
 
             Text("Downloads")
@@ -59,6 +73,16 @@ struct DownloadsHistoryView: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { isClearHovered = $0 }
+            }
+
+            if toolbarManager.isToolbarHidden, sidebarManager.sidebarPosition == .secondary {
+                URLBarButton(
+                    systemName: "sidebar.right",
+                    isEnabled: true,
+                    foregroundColor: theme.foreground.opacity(0.7),
+                    action: { sidebarManager.toggleSidebar() }
+                )
+                .linoShortcutHelp("Toggle Sidebar", for: KeyboardShortcuts.App.toggleSidebar)
             }
         }
         .padding(.horizontal, 18)
@@ -90,6 +114,9 @@ struct DownloadsHistoryView: View {
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundColor(theme.foreground.opacity(0.7))
+                .padding(.vertical, 6)
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 

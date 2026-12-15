@@ -15,6 +15,9 @@ import SwiftUI
         let selection: Binding<Int>
         let pageObjects: [T]
         let idKeyPath: KeyPath<T, String>
+        /// SwiftUI `allowsHitTesting(false)` does not stop this AppKit page view from
+        /// eating clicks meant for sibling overlays (e.g. DownloadsHistoryView).
+        let isHitTestingEnabled: Bool
 
         let onContentPrepared: ((T) -> Void)?
         let contentView: (T) -> V
@@ -23,17 +26,20 @@ import SwiftUI
         /// - parameter selection: a binding to the selected index, which should in range of ``pageObjects``
         /// - parameter pageObjects: provides data source
         /// - parameter idKeyPath: key path to access the id of ``T``
+        /// - parameter isHitTestingEnabled: when false, hitTest returns nil so SwiftUI siblings receive clicks without hiding the view during transitions
         /// - parameter contentView: given a ``T`` from ``pageObjects``, return a view to be displayed
         public init(
             selection: Binding<Int>,
             pageObjects: [T],
             idKeyPath: KeyPath<T, String>,
+            isHitTestingEnabled: Bool = true,
             onContentPrepared: ((T) -> Void)? = nil,
             @ViewBuilder contentView: @escaping (T) -> V
         ) {
             self.selection = selection
             self.pageObjects = pageObjects
             self.idKeyPath = idKeyPath
+            self.isHitTestingEnabled = isHitTestingEnabled
             self.onContentPrepared = onContentPrepared
             self.contentView = contentView
         }
@@ -63,6 +69,7 @@ import SwiftUI
                 }
             }
             controller.transitionStyle = .horizontalStrip
+            controller.setHitTestingEnabled(isHitTestingEnabled)
             return controller
         }
 
@@ -70,6 +77,8 @@ import SwiftUI
             guard let controller = nsViewController as? NSPageViewContainerController<T, V> else {
                 return
             }
+
+            controller.setHitTestingEnabled(isHitTestingEnabled)
 
             let objectsChanged = controller.pageObjects != pageObjects
             let selectionChanged = controller.selectedIndex != selection.wrappedValue
@@ -95,6 +104,7 @@ import SwiftUI
     public class ResizeAwareNSView: NSView {
         public var onEndLiveResize: (() -> Void)?
         public var onStartLiveResize: (() -> Void)?
+        public var isHitTestingEnabled = true
 
         override public func viewDidEndLiveResize() {
             super.viewDidEndLiveResize()
@@ -107,6 +117,7 @@ import SwiftUI
         }
 
         override public func hitTest(_ point: NSPoint) -> NSView? {
+            guard isHitTestingEnabled else { return nil }
             guard bounds.contains(point) else { return nil }
             return super.hitTest(point)
         }
@@ -134,6 +145,12 @@ import SwiftUI
                 self?.completeTransition()
             }
             self.view = view
+        }
+
+        func setHitTestingEnabled(_ enabled: Bool) {
+            // Keep the view visible so SwiftUI slide/fade transitions stay smooth;
+            // hitTest-nil stops this AppKit host from stealing clicks from sibling overlays.
+            (view as? ResizeAwareNSView)?.isHitTestingEnabled = enabled
         }
 
         override func viewDidLoad() {

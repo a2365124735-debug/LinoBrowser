@@ -36,6 +36,10 @@ class SidebarManager: ObservableObject {
         }
     }
 
+    deinit {
+        persistWidthWorkItem?.cancel()
+    }
+
     func setSidebarWidth(_ width: Double, persistImmediately: Bool = false) {
         sidebarWidth = width
         if persistImmediately {

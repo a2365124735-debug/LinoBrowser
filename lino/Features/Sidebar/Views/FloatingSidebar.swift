@@ -18,6 +18,9 @@ struct FloatingSidebar: View {
             SidebarView()
                 .background(theme.subtleWindowBackgroundColor)
                 .background(BlurEffectView(material: .popover, blendingMode: .withinWindow))
+                // PassThroughHostingView drops self-hits outside InteractiveHitRegion;
+                // needed for pure-SwiftUI chrome (e.g. DownloadsHistoryView when NSPageView is hidden).
+                .background(InteractiveHitRegion())
                 .clipShape(clipShape)
                 .overlay(clipShape
                     .stroke(theme.invertedSolidWindowBackgroundColor.opacity(0.3), lineWidth: 1)

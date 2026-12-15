@@ -67,7 +67,10 @@ struct SidebarView: View {
             let progress = transitionProgress(for: width)
 
             ZStack(alignment: .leading) {
-                // Spaces content - pushes back and blurs out when downloads is shown
+                // Spaces / NSPageView — hit-testing disabled while downloads is open (see NSPageView)
+                // so it stays visible for the push-back transition without stealing clicks.
+                // Swipe-to-enter downloads only; do NOT put DragGesture on DownloadsHistoryView
+                // (it steals the Spaces button tap on macOS SwiftUI).
                 spacesContent
                     .frame(width: width)
                     .offset(x: width * 0.12 * progress)
@@ -202,10 +205,13 @@ struct SidebarView: View {
         // Header + bottom chrome live INSIDE the page hosting view with the tab list.
         // External SwiftUI siblings/overlays lose hit-testing to NSPageView's AppKit view;
         // tabs work because they're in that same host — settings / Space switcher must too.
+        // AppKit NSPageView ignores SwiftUI allowsHitTesting — disable hits while
+        // DownloadsHistoryView is up or its sibling overlay buttons stay dead.
         NSPageView(
             selection: selectedContainerIndex,
             pageObjects: containers,
-            idKeyPath: \.id.uuidString
+            idKeyPath: \.id.uuidString,
+            isHitTestingEnabled: !isShowingDownloads
         ) { container in
             VStack(spacing: 0) {
                 sidebarTopChrome
