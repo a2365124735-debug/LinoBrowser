@@ -52,6 +52,7 @@ class Tab: ObservableObject, Identifiable {
     //    @Transient @Published var backgroundColor: Color = Color(.black)
     @Transient var isPlayingMedia: Bool = false
     @Transient var isPopupTab: Bool = false
+    @Transient weak var openerTab: Tab?
     @Transient var isLoading: Bool = false
     @Transient @Published var backgroundColor: Color = Color(nsColor: .windowBackgroundColor)
     @Transient var historyManager: HistoryManager?
@@ -312,12 +313,24 @@ class Tab: ObservableObject, Identifiable {
 
     func goForward() {
         lastAccessedAt = Date()
+        if hasNavigationError {
+            clearNavigationError()
+        }
         browserPage?.goForward()
         updateHeaderColor()
     }
 
     func goBack() {
         lastAccessedAt = Date()
+        if canDismissErrorToPreviousPage, let committedURL = browserPage?.currentURL {
+            clearNavigationError()
+            updateURL(committedURL)
+            updateHeaderColor()
+            return
+        }
+        if hasNavigationError {
+            clearNavigationError()
+        }
         browserPage?.goBack()
         updateHeaderColor()
     }
@@ -550,6 +563,11 @@ class Tab: ObservableObject, Identifiable {
             self.hasNavigationError = true
             self.navigationError = error
             self.failedURL = url
+            self.navigationState.update(
+                isLoading: self.isLoading,
+                canGoBack: self.canGoBack,
+                canGoForward: self.canGoForward
+            )
         }
     }
 
@@ -561,6 +579,11 @@ class Tab: ObservableObject, Identifiable {
             self.hasNavigationError = false
             self.navigationError = nil
             self.failedURL = nil
+            self.navigationState.update(
+                isLoading: self.isLoading,
+                canGoBack: self.canGoBack,
+                canGoForward: self.canGoForward
+            )
         }
         if Thread.isMainThread {
             clear()
@@ -586,8 +609,15 @@ class Tab: ObservableObject, Identifiable {
         browserPage?.load(URLRequest(url: url))
     }
 
+    var canDismissErrorToPreviousPage: Bool {
+        guard hasNavigationError, let current = browserPage?.currentURL else {
+            return false
+        }
+        return current != failedURL
+    }
+
     var canGoBack: Bool {
-        browserPage?.canGoBack ?? false
+        canDismissErrorToPreviousPage || (browserPage?.canGoBack ?? false)
     }
 
     var canGoForward: Bool {

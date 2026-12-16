@@ -61,16 +61,20 @@ enum SingBoxConfigBuilder {
             outbounds.append(["type": "block", "tag": "block"])
         }
 
+        var remoteDNS: [String: Any] = [
+            "tag": "remote-dns",
+            "type": "https",
+            "server": "1.1.1.1"
+        ]
+        if defaultOutboundTag == "proxy" {
+            remoteDNS["detour"] = defaultOutboundTag
+        }
+
         let config: [String: Any] = [
             "log": ["level": "warn"],
             "dns": [
                 "servers": [
-                    [
-                        "tag": "remote-dns",
-                        "type": "https",
-                        "server": "1.1.1.1",
-                        "detour": defaultOutboundTag
-                    ],
+                    remoteDNS,
                     [
                         "tag": "local-dns",
                         "type": "local"
@@ -82,8 +86,8 @@ enum SingBoxConfigBuilder {
             ],
             "inbounds": [
                 [
-                    "type": "socks",
-                    "tag": "socks-in",
+                    "type": "mixed",
+                    "tag": "mixed-in",
                     "listen": "127.0.0.1",
                     "listen_port": listenPort
                 ]

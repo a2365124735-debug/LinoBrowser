@@ -683,7 +683,9 @@ final class BrowserShellViewController: NSViewController {
     private func syncBackgroundMediaViews() {
         let activeID = services.tabManager.activeTab?.id
         let views = services.mediaController.visibleSessions.compactMap { session -> NSView? in
-            guard session.hasVideo, session.tabID != activeID else { return nil }
+            // Only keep actively playing background video tabs attached for cross-tab PiP;
+            // paused video tabs stay detached so WebKit can suspend them cleanly.
+            guard session.hasVideo, session.isPlaying, session.tabID != activeID else { return nil }
             return services.mediaController.contentView(for: session.tabID)
         }
         backgroundMediaHostView.sync(contentViews: views)

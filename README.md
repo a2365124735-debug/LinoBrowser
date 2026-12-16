@@ -10,7 +10,7 @@
 </div>
 <br/>
 <p align="center">
-  <a href="https://github.com/the-lino/LinoBrowser/releases/latest"><img src="https://badgen.net/badge/Release/v1.0.0/brightgreen" alt="Release v1.0.0"></a>
+  <a href="https://github.com/the-lino/LinoBrowser/releases/latest"><img src="https://badgen.net/badge/Release/v1.0.1/brightgreen" alt="Release v1.0.1"></a>
   <a href="https://www.apple.com/macos/"><img src="https://badgen.net/badge/macOS/15+/blue" alt="macOS 15+"></a>
   <a href="https://developer.apple.com/xcode/"><img src="https://badgen.net/badge/Xcode/26+/blue" alt="Xcode 26+"></a>
   <a href="https://swift.org"><img src="https://badgen.net/badge/Swift/5.9/orange" alt="Swift 5.9"></a>
@@ -24,7 +24,7 @@ Lino Browser is a macOS browser built with SwiftUI, AppKit, and WebKit. The proj
 - Download: [Latest Release (DMG)](https://github.com/the-lino/LinoBrowser/releases/latest)
 - Repository: [the-lino/LinoBrowser](https://github.com/the-lino/LinoBrowser)
 - Organization: [the-lino](https://github.com/the-lino)
-- Current version: `1.0.0`
+- Current version: `1.0.1`
 - Platform: macOS 15 or later (Apple Silicon & Intel)
 
 ## Download & Installation
@@ -41,7 +41,7 @@ Lino Browser is a macOS browser built with SwiftUI, AppKit, and WebKit. The proj
      xattr -dr com.apple.quarantine "/Applications/Lino.app"
      open "/Applications/Lino.app"
      ```
-4. Subsequent updates for Apple Silicon builds are delivered in-app via Sparkle 2 (EdDSA-verified delta updates) and do not trigger Gatekeeper again. Intel builds can be updated from [GitHub Releases](https://github.com/the-lino/LinoBrowser/releases/latest).
+4. Subsequent updates for both Apple Silicon and Intel builds are delivered in-app via Sparkle 2 (EdDSA-verified delta updates) and do not trigger Gatekeeper again.
 
 ## Highlights
 

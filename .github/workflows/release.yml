@@ -104,23 +104,29 @@ jobs:
             echo "build_number=${BUILD_NUMBER}"
             echo "tag=${TAG}"
             echo "dmg_name=Lino-Browser-${VERSION}.dmg"
+            echo "intel_dmg_name=Lino-Browser-${VERSION}-intel.dmg"
             echo "prerelease=${INPUT_PRERELEASE:-false}"
           } >> "$GITHUB_OUTPUT"
 
           printf '%s\n' "$PREV_TAGS" > staging/.prev_tags
 
-      - name: Install XcodeGen
+      - name: Install XcodeGen and Go
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
             brew install xcodegen
           fi
+          if ! command -v go >/dev/null 2>&1; then
+            brew install go
+          fi
 
-      - name: Build unsigned (ad-hoc) app and ULMO DMG
+      - name: Build unsigned (ad-hoc) arm64 and Intel (x86_64) DMGs
         env:
           CI: "true"
         run: |
-          chmod +x scripts/build-unsigned.sh scripts/make-dmg.sh
+          chmod +x scripts/build-unsigned.sh scripts/build-sing-box.sh scripts/make-dmg.sh
           ./scripts/build-unsigned.sh
+          TARGET_ARCH=x86_64 OUT_BIN=/tmp/sing-box-x86_64 ./scripts/build-sing-box.sh
+          TARGET_ARCH=x86_64 SING_BOX_BIN=/tmp/sing-box-x86_64 ./scripts/build-unsigned.sh
 
       - name: Download Sparkle ${{ env.SPARKLE_VERSION }} CLI tools
         run: |
@@ -129,7 +135,7 @@ jobs:
             | tar -xJ -C /tmp/sparkle-cli
           /tmp/sparkle-cli/bin/generate_appcast --version || true
 
-      - name: Download previous DMGs and generate delta updates + appcast.xml
+      - name: Download previous DMGs and generate delta updates + appcasts (arm64 & Intel)
         id: appcast
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -138,19 +144,28 @@ jobs:
           BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
           TAG: ${{ steps.meta.outputs.tag }}
           DMG_NAME: ${{ steps.meta.outputs.dmg_name }}
+          INTEL_DMG_NAME: ${{ steps.meta.outputs.intel_dmg_name }}
         run: |
           set -euo pipefail
 
-          cp "build/${DMG_NAME}" "staging/${DMG_NAME}"
+          mkdir -p staging-arm64 staging-intel
+          cp "build/${DMG_NAME}" "staging-arm64/${DMG_NAME}"
+          cp "build/${INTEL_DMG_NAME}" "staging-intel/${INTEL_DMG_NAME}"
 
           while IFS= read -r prev_tag; do
             [[ -n "$prev_tag" ]] || continue
-            echo "Downloading previous DMG from ${prev_tag} for delta generation..."
-            gh release download "$prev_tag" --pattern "Lino-Browser-*.dmg" --dir staging/ --clobber || \
-              echo "::warning::Could not download DMG from ${prev_tag}; skipping delta for that release."
+            echo "Downloading previous arm64 DMG from ${prev_tag}..."
+            gh release download "$prev_tag" --pattern "Lino-Browser-*.dmg" --dir staging-arm64/ --clobber || \
+              echo "::warning::Could not download arm64 DMG from ${prev_tag}; skipping delta."
+            rm -f staging-arm64/*-intel.dmg
+
+            echo "Downloading previous Intel DMG from ${prev_tag}..."
+            gh release download "$prev_tag" --pattern "Lino-Browser-*-intel.dmg" --dir staging-intel/ --clobber || \
+              echo "::warning::Could not download Intel DMG from ${prev_tag}; skipping Intel delta."
           done < staging/.prev_tags
           rm -f staging/.prev_tags
 
+          # Generate arm64 appcast.xml + deltas
           printf '%s\n' "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle-cli/bin/generate_appcast \
             --ed-key-file - \
             --versions "$BUILD_NUMBER" \
@@ -159,49 +174,79 @@ jobs:
             --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/" \
             --full-release-notes-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
             --link "https://github.com/${GITHUB_REPOSITORY}/releases/latest" \
-            -o staging/appcast.xml \
-            staging/
+            -o staging-arm64/appcast.xml \
+            staging-arm64/
 
-          # Validate generated appcast.xml and list exact assets belonging to this release
-          python3 - "$BUILD_NUMBER" "$DMG_NAME" "$TAG" staging/appcast.xml > staging/.release_assets <<'PY'
+          # Generate Intel appcast-intel.xml + deltas
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle-cli/bin/generate_appcast \
+            --ed-key-file - \
+            --versions "$BUILD_NUMBER" \
+            --maximum-versions 1 \
+            --maximum-deltas "$MAX_DELTAS" \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/" \
+            --full-release-notes-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --link "https://github.com/${GITHUB_REPOSITORY}/releases/latest" \
+            -o staging-intel/appcast-intel.xml \
+            staging-intel/
+
+          # Rename Intel delta files to *-intel.delta so they never collide with arm64 deltas in the same Release
+          # (EdDSA signs file bytes, not filenames, so sparkle:edSignature stays valid.)
+          for d in staging-intel/*.delta; do
+            [[ -e "$d" ]] || continue
+            base="$(basename "$d")"
+            if [[ "$base" != *-intel.delta ]]; then
+              new_base="${base%.delta}-intel.delta"
+              mv "$d" "staging-intel/${new_base}"
+              python3 - "$base" "$new_base" staging-intel/appcast-intel.xml <<'PY'
+          import sys
+          old_name, new_name, path = sys.argv[1:4]
+          xml = open(path, encoding="utf-8").read()
+          open(path, "w", encoding="utf-8").write(xml.replace(f"/{old_name}\"", f"/{new_name}\""))
+          PY
+            fi
+          done
+
+          # Validate both appcasts and emit exact release asset paths
+          python3 - "$BUILD_NUMBER" "$TAG" "$DMG_NAME" "$INTEL_DMG_NAME" > staging/.release_assets <<'PY'
           import os, sys, urllib.parse, xml.etree.ElementTree as ET
-          build_num, dmg_name, tag, appcast_path = sys.argv[1:5]
+          build_num, tag, arm_dmg, intel_dmg = sys.argv[1:5]
           ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
           ed_sig_attr = f"{{{ns['sparkle']}}}edSignature"
 
-          tree = ET.parse(appcast_path)
-          target_item = None
-          for item in tree.findall(".//item"):
-              v = item.find("sparkle:version", ns)
-              if v is not None and v.text and v.text.strip() == build_num:
-                  target_item = item
-                  break
+          def verify_feed(stage_dir, appcast_name, dmg_name):
+              appcast_path = os.path.join(stage_dir, appcast_name)
+              tree = ET.parse(appcast_path)
+              target_item = None
+              for item in tree.findall(".//item"):
+                  v = item.find("sparkle:version", ns)
+                  if v is not None and v.text and v.text.strip() == build_num:
+                      target_item = item
+                      break
+              if target_item is None:
+                  sys.exit(f"{appcast_path} is missing item for sparkle:version={build_num}")
+              enc = target_item.find("enclosure")
+              if enc is None or not enc.attrib.get(ed_sig_attr):
+                  sys.exit(f"{appcast_path} <enclosure> is missing or unsigned")
+              if not enc.attrib.get("url", "").endswith(f"/{tag}/{dmg_name}"):
+                  sys.exit(f"{appcast_path} unexpected enclosure URL: {enc.attrib.get('url')}")
+              out = [os.path.join(stage_dir, dmg_name), appcast_path]
+              deltas = target_item.findall("./sparkle:deltas/enclosure", ns)
+              print(f"Verified {appcast_name} build={build_num} with {len(deltas)} delta(s).", file=sys.stderr)
+              for d in deltas:
+                  if not d.attrib.get(ed_sig_attr):
+                      sys.exit(f"{appcast_path} delta enclosure is missing sparkle:edSignature")
+                  fname = os.path.basename(urllib.parse.urlparse(d.attrib["url"]).path)
+                  fpath = os.path.join(stage_dir, fname)
+                  if not os.path.isfile(fpath):
+                      sys.exit(f"Referenced delta file not found: {fpath}")
+                  size_mb = os.path.getsize(fpath) / (1024 * 1024)
+                  print(f"  delta: {fname} ({size_mb:.2f} MB)", file=sys.stderr)
+                  out.append(fpath)
+              return out
 
-          if target_item is None:
-              sys.exit(f"appcast.xml is missing item for sparkle:version={build_num}")
-
-          enc = target_item.find("enclosure")
-          if enc is None:
-              sys.exit("Target appcast item has no <enclosure>")
-          if not enc.attrib.get(ed_sig_attr):
-              sys.exit("Target <enclosure> is missing sparkle:edSignature")
-          if not enc.attrib.get("url", "").endswith(f"/{tag}/{dmg_name}"):
-              sys.exit(f"Unexpected enclosure URL: {enc.attrib.get('url')}")
-
-          assets = [f"staging/{dmg_name}", appcast_path]
-          deltas = target_item.findall("./sparkle:deltas/enclosure", ns)
-          print(f"Verified appcast item build={build_num} with {len(deltas)} delta(s).", file=sys.stderr)
-          for d in deltas:
-              if not d.attrib.get(ed_sig_attr):
-                  sys.exit("Delta enclosure is missing sparkle:edSignature")
-              fname = os.path.basename(urllib.parse.urlparse(d.attrib["url"]).path)
-              fpath = os.path.join("staging", fname)
-              if not os.path.isfile(fpath):
-                  sys.exit(f"Referenced delta file not found: {fpath}")
-              size_mb = os.path.getsize(fpath) / (1024 * 1024)
-              print(f"  delta: {fname} ({size_mb:.2f} MB)", file=sys.stderr)
-              assets.append(fpath)
-
+          assets = []
+          assets.extend(verify_feed("staging-arm64", "appcast.xml", arm_dmg))
+          assets.extend(verify_feed("staging-intel", "appcast-intel.xml", intel_dmg))
           for a in assets:
               print(a)
           PY

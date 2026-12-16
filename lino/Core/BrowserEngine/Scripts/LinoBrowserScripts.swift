@@ -146,6 +146,9 @@ enum LinoBrowserScripts {
 
         window.addEventListener('popstate', () => notifyChange(true));
         window.addEventListener('hashchange', () => notifyChange(true));
+        window.addEventListener('pageshow', (event) => {
+            if (event && event.persisted) notifyChange(true);
+        });
         const origPushState = history.pushState;
         history.pushState = function() {
             const ret = origPushState.apply(this, arguments);

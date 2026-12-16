@@ -66,28 +66,41 @@ class TabManager: ObservableObject {
     private var cleanupTimer: Timer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var lastWarningMemoryPressureAt: Date?
+    private var lastCriticalMemoryPressureAt: Date?
     private var deferredSaveWorkItem: DispatchWorkItem?
     private var cachedContainers: [TabContainer]?
     private var recentlyClosedTabs: [ClosedTabSnapshot] = []
     private let maxRecentlyClosedTabs = 5
     private nonisolated static let physicalMemoryGB: UInt64 = ProcessInfo.processInfo.physicalMemory / (1024 * 1024 * 1024)
+    /// Detached inactive WKWebViews suspend at ~0% CPU with volatile GPU layers,
+    /// allowing dozens of tabs to stay alive without mass-eviction reloads.
     nonisolated static let defaultMaxLiveWebViews: Int = {
-        if physicalMemoryGB <= 8 { return 8 }
-        if physicalMemoryGB <= 16 { return 14 }
-        if physicalMemoryGB <= 32 { return 20 }
-        return 28
+        if physicalMemoryGB <= 8 { return 24 }
+        if physicalMemoryGB <= 16 { return 40 }
+        if physicalMemoryGB <= 32 { return 64 }
+        return 96
     }()
     nonisolated static let defaultMaxLivePinnedOrFavWebViews: Int = {
-        if physicalMemoryGB <= 8 { return 6 }
-        if physicalMemoryGB <= 16 { return 10 }
-        if physicalMemoryGB <= 32 { return 16 }
-        return 24
+        if physicalMemoryGB <= 8 { return 12 }
+        if physicalMemoryGB <= 16 { return 20 }
+        if physicalMemoryGB <= 32 { return 32 }
+        return 48
     }()
     nonisolated static let defaultPinnedFavIdleTimeout: TimeInterval = {
         if physicalMemoryGB <= 8 { return 30 * 60 }
         if physicalMemoryGB <= 16 { return 60 * 60 }
         return 120 * 60
     }()
+    nonisolated static let runawayTabFootprintBytes: UInt64 = {
+        if physicalMemoryGB <= 8 { return 384 * 1024 * 1024 }
+        if physicalMemoryGB <= 16 { return 512 * 1024 * 1024 }
+        return 768 * 1024 * 1024
+    }()
+
+    enum MemoryPressureLevel {
+        case warning
+        case critical
+    }
 
     init(
         modelContainer: ModelContainer,
@@ -545,6 +558,7 @@ class TabManager: ObservableObject {
         in container: TabContainer,
         url: URL?,
         page: BrowserPage,
+        openerTab: Tab? = nil,
         historyManager: HistoryManager? = nil,
         downloadManager: DownloadManager? = nil,
         focusAfterOpening: Bool = true,
@@ -573,6 +587,7 @@ class TabManager: ObservableObject {
             isPrivate: isPrivate
         )
         newTab.isPopupTab = true
+        newTab.openerTab = openerTab
         modelContext.insert(newTab)
         container.tabs.append(newTab)
 
@@ -608,7 +623,13 @@ class TabManager: ObservableObject {
     func closeTab(tab: Tab, shouldTrackForRestore: Bool = true) {
         // If the closed tab was active, select another tab
         if self.activeTab?.id == tab.id {
-            if let nextTab = tab.container.tabs
+            if let opener = tab.openerTab,
+               opener.id != tab.id,
+               tab.container.tabs.contains(where: { $0.id == opener.id }),
+               opener.isWebViewReady
+            {
+                self.activateTab(opener)
+            } else if let nextTab = tab.container.tabs
                 .filter({ $0.id != tab.id && $0.isWebViewReady })
                 .sorted(by: { $0.lastAccessedAt ?? Date.distantPast > $1.lastAccessedAt ?? Date.distantPast })
                 .first
@@ -647,14 +668,24 @@ class TabManager: ObservableObject {
             tab.isWebViewReady = false
         }
         mediaController.removeSession(for: tabID)
-        tab.stopMedia { [weak self] in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                tab.destroyWebView()
-                if !isNormalTab {
-                    try? self.modelContext.save()
+        let teardownPopupGraceDelay: TimeInterval = (tab.isPopupTab && !tab.isPlayingMedia) ? 0.15 : 0
+        let runTeardown = { [weak self] in
+            tab.stopMedia { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    tab.destroyWebView()
+                    if !isNormalTab {
+                        try? self.modelContext.save()
+                    }
                 }
             }
+        }
+        if teardownPopupGraceDelay > 0 {
+            // Keep closing verification/OAuth popups alive briefly so window.opener.postMessage,
+            // Set-Cookie commits, and sendBeacon flush after window.close() returns to the opener.
+            DispatchQueue.main.asyncAfter(deadline: .now() + teardownPopupGraceDelay, execute: runTeardown)
+        } else {
+            runTeardown()
         }
         self.activeTab?.maybeIsActive = true
     }
@@ -943,6 +974,145 @@ class TabManager: ObservableObject {
         cleanupTimer = timer
     }
 
+    private func enforceAgentWebViewCap(in allContainers: [TabContainer], now: Date) {
+        var liveProtectedAgentTabs: [Tab] = []
+        for container in allContainers {
+            for tab in container.tabs where tab.isWebViewReady {
+                if tab.id == activeTab?.id || tab.isPlayingMedia { continue }
+                if AgentActivityTracker.shared.isTabProtectedFromEviction(tab.id, now: now) {
+                    liveProtectedAgentTabs.append(tab)
+                }
+            }
+        }
+        if liveProtectedAgentTabs.count > AgentActivityTracker.maxLiveAgentWebViews {
+            let excess = liveProtectedAgentTabs.count - AgentActivityTracker.maxLiveAgentWebViews
+            let oldestAgentFirst = liveProtectedAgentTabs.sorted {
+                AgentActivityTracker.shared.lastTouchedDate(for: $0.id) < AgentActivityTracker.shared.lastTouchedDate(for: $1.id)
+            }
+            for tab in oldestAgentFirst.prefix(excess) {
+                tab.destroyWebView()
+            }
+        }
+    }
+
+    /// Incrementally evicts the heaviest runaway or oldest idle background tabs under OS memory
+    /// pressure instead of panic-killing nearly all open tabs.
+    func handleMemoryPressure(
+        level: MemoryPressureLevel,
+        now: Date = Date(),
+        containers: [TabContainer]? = nil,
+        footprintProvider: ((Tab) -> UInt64?)? = nil
+    ) {
+        let allContainers = containers ?? cachedContainers ?? fetchContainers()
+        let measureFootprint = footprintProvider ?? { $0.browserPage?.webContentFootprintBytes }
+
+        enforceAgentWebViewCap(in: allContainers, now: now)
+
+        var normalCandidates: [(tab: Tab, idle: TimeInterval, footprint: UInt64)] = []
+        var pinnedFavCandidates: [(tab: Tab, idle: TimeInterval, footprint: UInt64)] = []
+        for container in allContainers {
+            for tab in container.tabs where tab.isWebViewReady {
+                if tab.id == activeTab?.id || tab.isPlayingMedia { continue }
+                if AgentActivityTracker.shared.isTabProtectedFromEviction(tab.id, now: now) { continue }
+                let idle = max(0, now.timeIntervalSince(tab.lastAccessedAt ?? .distantPast))
+                let footprint = measureFootprint(tab) ?? 0
+                if tab.type == .normal {
+                    normalCandidates.append((tab, idle, footprint))
+                } else {
+                    pinnedFavCandidates.append((tab, idle, footprint))
+                }
+            }
+        }
+
+        let runawayThreshold = Self.runawayTabFootprintBytes
+        switch level {
+        case .warning:
+            if let lastWarning = lastWarningMemoryPressureAt,
+               now.timeIntervalSince(lastWarning) < 90
+            {
+                return
+            }
+            lastWarningMemoryPressureAt = now
+
+            // Target at most 1 runaway heavy idle tab (>= threshold, idle >= 2m);
+            // leave lightweight suspended tabs intact unless over the normal live cap.
+            let runaway = normalCandidates
+                .filter { $0.footprint >= runawayThreshold && $0.idle >= 120 }
+                .sorted { lhs, rhs in
+                    lhs.footprint != rhs.footprint ? lhs.footprint > rhs.footprint : lhs.idle > rhs.idle
+                }
+            if let heaviest = runaway.first {
+                heaviest.tab.destroyWebView(preserveInteractionState: true)
+                return
+            }
+            let maxBackground = max(1, Self.defaultMaxLiveWebViews - 1)
+            if normalCandidates.count > maxBackground {
+                let aged = normalCandidates
+                    .filter { $0.idle >= 5 * 60 }
+                    .sorted { $0.idle > $1.idle }
+                for item in aged.prefix(min(2, normalCandidates.count - maxBackground)) {
+                    item.tab.destroyWebView(preserveInteractionState: true)
+                }
+            }
+
+        case .critical:
+            if let lastCritical = lastCriticalMemoryPressureAt,
+               now.timeIntervalSince(lastCritical) < 30
+            {
+                return
+            }
+            lastCriticalMemoryPressureAt = now
+
+            // Incrementally evict at most 3 tabs per critical pulse (heaviest runaway tabs first,
+            // then oldest idle tabs), preserving a floor of lightweight suspended tabs.
+            let maxEvictionsPerPulse = 3
+            var evicted = 0
+
+            let sortedNormals = normalCandidates.sorted { lhs, rhs in
+                let lhsRunaway = lhs.footprint >= runawayThreshold
+                let rhsRunaway = rhs.footprint >= runawayThreshold
+                if lhsRunaway != rhsRunaway { return lhsRunaway }
+                if lhsRunaway && rhsRunaway && lhs.footprint != rhs.footprint {
+                    return lhs.footprint > rhs.footprint
+                }
+                return lhs.idle > rhs.idle
+            }
+
+            let minSurvivingNormalBackground = 4
+            var remainingNormals = normalCandidates.count
+            for candidate in sortedNormals where evicted < maxEvictionsPerPulse {
+                let isRunaway = candidate.footprint >= runawayThreshold
+                guard isRunaway || remainingNormals > minSurvivingNormalBackground else { break }
+                guard isRunaway || candidate.idle >= 15 else { continue }
+                candidate.tab.destroyWebView(preserveInteractionState: true)
+                evicted += 1
+                remainingNormals -= 1
+            }
+
+            if evicted == 0 {
+                let sortedPinned = pinnedFavCandidates.sorted { lhs, rhs in
+                    let lhsRunaway = lhs.footprint >= runawayThreshold
+                    let rhsRunaway = rhs.footprint >= runawayThreshold
+                    if lhsRunaway != rhsRunaway { return lhsRunaway }
+                    if lhsRunaway && rhsRunaway && lhs.footprint != rhs.footprint {
+                        return lhs.footprint > rhs.footprint
+                    }
+                    return lhs.idle > rhs.idle
+                }
+                let minSurvivingPinned = 4
+                var remainingPinned = pinnedFavCandidates.count
+                for candidate in sortedPinned where evicted < 2 {
+                    let isRunaway = candidate.footprint >= runawayThreshold
+                    guard isRunaway || remainingPinned > minSurvivingPinned else { break }
+                    guard isRunaway || candidate.idle >= 60 else { continue }
+                    candidate.tab.destroyWebView(preserveInteractionState: true)
+                    evicted += 1
+                    remainingPinned -= 1
+                }
+            }
+        }
+    }
+
     private func startMemoryPressureMonitoring() {
         let source = DispatchSource.makeMemoryPressureSource(
             eventMask: [.warning, .critical],
@@ -953,30 +1123,9 @@ class TabManager: ObservableObject {
             let event = source.data
             let allContainers = self.fetchContainers()
             if event.contains(.critical) {
-                self.enforceLiveWebViewBudget(
-                    maxLiveCount: 2,
-                    maxLivePinnedOrFavCount: 4,
-                    pinnedFavIdleTimeout: 0,
-                    respectAliveTimeout: false,
-                    allowEvictingRecentTabs: true,
-                    containers: allContainers
-                )
+                self.handleMemoryPressure(level: .critical, containers: allContainers)
             } else if event.contains(.warning) {
-                let now = Date()
-                if let lastWarning = self.lastWarningMemoryPressureAt,
-                   now.timeIntervalSince(lastWarning) < 60
-                {
-                    return
-                }
-                self.lastWarningMemoryPressureAt = now
-                self.enforceLiveWebViewBudget(
-                    maxLiveCount: max(6, Self.defaultMaxLiveWebViews / 2),
-                    maxLivePinnedOrFavCount: max(6, Self.defaultMaxLivePinnedOrFavWebViews / 2),
-                    pinnedFavIdleTimeout: 30 * 60,
-                    respectAliveTimeout: false,
-                    allowEvictingRecentTabs: false,
-                    containers: allContainers
-                )
+                self.handleMemoryPressure(level: .warning, containers: allContainers)
             }
         }
         source.resume()

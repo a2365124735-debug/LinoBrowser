@@ -176,4 +176,64 @@ final class SpaceEnvironmentAndProxyTests: XCTestCase {
             port2
         )
     }
+
+    func testSingBoxConfigUsesMixedInboundAndOmitsDetourForNonProxyRoutes() throws {
+        let node = ProxyNode(name: "LA", protocolType: .vless, server: "1.2.3.4", port: 443, uuid: "u", tlsEnabled: true)
+        let proxyData = try SingBoxConfigBuilder.buildConfigData(
+            listenPort: 15000,
+            binding: .node(node),
+            savedProxies: [],
+            physicalInterface: nil
+        )
+        let proxyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: proxyData) as? [String: Any])
+        let inbounds = try XCTUnwrap(proxyJSON["inbounds"] as? [[String: Any]])
+        XCTAssertEqual(inbounds.first?["type"] as? String, "mixed")
+        let proxyDNS = try XCTUnwrap((proxyJSON["dns"] as? [String: Any])?["servers"] as? [[String: Any]])
+        XCTAssertEqual(proxyDNS.first?["detour"] as? String, "proxy")
+
+        let directData = try SingBoxConfigBuilder.buildConfigData(
+            listenPort: 15001,
+            binding: .direct(bypassSystemProxy: true),
+            savedProxies: [],
+            physicalInterface: "en0"
+        )
+        let directJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: directData) as? [String: Any])
+        let directDNS = try XCTUnwrap((directJSON["dns"] as? [String: Any])?["servers"] as? [[String: Any]])
+        XCTAssertNil(directDNS.first?["detour"])
+    }
+
+    func testConnectionProbeParserSupportsAllFallbackEndpointsAndRejectsRateLimits() throws {
+        // ipwho.is rate-limited response must return nil so fallback endpoints run
+        let rateLimited = Data(#"{"ip":"1.2.3.4","success":false,"message":"You've hit the monthly limit"}"#.utf8)
+        XCTAssertNil(SingBoxManager.parseConnectionTestResponse(endpoint: .ipWhoIs, data: rateLimited, latencyMs: 120))
+
+        // ipwho.is valid response
+        let ipWhoOK = Data(#"{"ip":"38.60.92.197","success":true,"country_code":"US","timezone":{"id":"America/Los_Angeles"}}"#.utf8)
+        let r1 = SingBoxManager.parseConnectionTestResponse(endpoint: .ipWhoIs, data: ipWhoOK, latencyMs: 210)
+        XCTAssertEqual(r1?.exitIP, "38.60.92.197")
+        XCTAssertEqual(r1?.countryCode, "US")
+        XCTAssertEqual(r1?.timezone, "America/Los_Angeles")
+        XCTAssertEqual(r1?.latencyMs, 210)
+
+        // ipinfo.io fallback
+        let ipInfoOK = Data(#"{"ip":"38.60.92.197","country":"US","timezone":"America/Los_Angeles"}"#.utf8)
+        let r2 = SingBoxManager.parseConnectionTestResponse(endpoint: .ipInfo, data: ipInfoOK, latencyMs: 180)
+        XCTAssertEqual(r2?.exitIP, "38.60.92.197")
+        XCTAssertEqual(r2?.countryCode, "US")
+        XCTAssertEqual(r2?.timezone, "America/Los_Angeles")
+
+        // api.ip.sb fallback
+        let ipSBOK = Data(#"{"ip":"38.60.92.197","country_code":"US","timezone":"America/Los_Angeles"}"#.utf8)
+        let r3 = SingBoxManager.parseConnectionTestResponse(endpoint: .ipSB, data: ipSBOK, latencyMs: 190)
+        XCTAssertEqual(r3?.exitIP, "38.60.92.197")
+        XCTAssertEqual(r3?.countryCode, "US")
+        XCTAssertEqual(r3?.timezone, "America/Los_Angeles")
+
+        // Cloudflare trace fallback
+        let cfTrace = Data("fl=447f187\nip=38.60.92.197\nloc=US\ntls=TLSv1.3\n".utf8)
+        let r4 = SingBoxManager.parseConnectionTestResponse(endpoint: .cloudflareTrace, data: cfTrace, latencyMs: 95)
+        XCTAssertEqual(r4?.exitIP, "38.60.92.197")
+        XCTAssertEqual(r4?.countryCode, "US")
+        XCTAssertNil(r4?.timezone)
+    }
 }

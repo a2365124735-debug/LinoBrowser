@@ -1,6 +1,8 @@
 import AppKit
 import Combine
+import Darwin
 import Foundation
+import ObjectiveC
 @preconcurrency import WebKit
 
 enum BrowserNavigationReadiness {
@@ -98,6 +100,7 @@ private final class WeakBrowserPageBox {
 /// + `Metal waitUntilScheduled`) main-thread stalls (~70-85 ms) on every SPA `history.pushState`.
 private final class LinoWKWebView: WKWebView {
     var handlesBackForwardSwipeGestures = true
+    var onSwipeNavigate: ((_ isBack: Bool) -> Void)?
     private var horizontalSwipeAccumX: CGFloat = 0
     private var horizontalSwipeAccumY: CGFloat = 0
     private var trackingHorizontalSwipe = false
@@ -108,9 +111,17 @@ private final class LinoWKWebView: WKWebView {
             return
         }
         if event.deltaX > 0, canGoBack {
-            goBack()
+            if let onSwipeNavigate {
+                onSwipeNavigate(true)
+            } else {
+                goBack()
+            }
         } else if event.deltaX < 0, canGoForward {
-            goForward()
+            if let onSwipeNavigate {
+                onSwipeNavigate(false)
+            } else {
+                goForward()
+            }
         } else {
             super.swipe(with: event)
         }
@@ -156,9 +167,17 @@ private final class LinoWKWebView: WKWebView {
                 let remaining = (result as? NSNumber)?.doubleValue ?? 0
                 guard remaining <= 2 else { return }
                 if wantsBack {
-                    self.goBack()
+                    if let onSwipeNavigate = self.onSwipeNavigate {
+                        onSwipeNavigate(true)
+                    } else {
+                        self.goBack()
+                    }
                 } else {
-                    self.goForward()
+                    if let onSwipeNavigate = self.onSwipeNavigate {
+                        onSwipeNavigate(false)
+                    } else {
+                        self.goForward()
+                    }
                 }
             }
         case .cancelled:
@@ -209,6 +228,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var domReadyWaiters: [UUID: (Swift.Result<URL?, Error>) -> Void] = [:]
     private var isDOMReadyForCurrentNav = false
     private var isLiteRuleListDesired = false
+    private var isTornDown = false
     private var hasInstalledAgentRuntime = false
     private var currentAdBlockURL: URL?
     private var lastAppliedAdBlockBypass: Bool?
@@ -218,6 +238,9 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var cachedAutofillUserScript: WKUserScript?
     private var cachedAgentUserScripts: [WKUserScript] = []
     private var contentRuleListGeneration: UInt64 = 0
+    private var backForwardNavigationToken: UInt64 = 0
+    private var pendingBackForwardToken: UInt64?
+    private var urlObservation: NSKeyValueObservation?
     private var titleObservation: NSKeyValueObservation?
     private var loadingObservation: NSKeyValueObservation?
     private var canGoBackObservation: NSKeyValueObservation?
@@ -275,7 +298,8 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
                 configuration.allowsJavaScriptWindowsAutomatically
             webConfiguration.preferences.isElementFullscreenEnabled = true
             webConfiguration.preferences.isSiteSpecificQuirksModeEnabled = true
-            webConfiguration.preferences.inactiveSchedulingPolicy = .throttle
+            webConfiguration.preferences.inactiveSchedulingPolicy = .suspend
+            Self.applyStorageBlockingPolicy(for: configuration.privacySettings.cookiesPolicy, to: webConfiguration.preferences)
             webConfiguration.mediaTypesRequiringUserActionForPlayback =
                 configuration.mediaPlaybackRequiresUserAction ? .all : []
 
@@ -333,6 +357,13 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.allowsBackForwardNavigationGestures = false
         if let linoWebView = webView as? LinoWKWebView {
             linoWebView.handlesBackForwardSwipeGestures = configuration.allowsBackForwardNavigationGestures
+            linoWebView.onSwipeNavigate = { [weak self] isBack in
+                if isBack {
+                    self?.goBack()
+                } else {
+                    self?.goForward()
+                }
+            }
         }
         webView.wantsLayer = true
         webView.isInspectable = configuration.allowsInspectableDebugging
@@ -351,6 +382,10 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         installKVOObservers()
 
         if existingWebView != nil {
+            Self.applyStorageBlockingPolicy(
+                for: configuration.privacySettings.cookiesPolicy,
+                to: webView.configuration.preferences
+            )
             self.isReadyForNavigation = true
             return
         }
@@ -448,6 +483,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     deinit {
         Self.unregisterPage(for: webView)
+        urlObservation?.invalidate()
         titleObservation?.invalidate()
         loadingObservation?.invalidate()
         canGoBackObservation?.invalidate()
@@ -505,6 +541,17 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func installKVOObservers() {
+        urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
+            guard let self else { return }
+            self.emitNavigationEvent(
+                phase: .stateUpdated,
+                url: webView.url,
+                title: webView.title,
+                progress: webView.estimatedProgress * 100.0,
+                isLoading: webView.isLoading
+            )
+        }
+
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
             guard let self, let title = webView.title, !title.isEmpty else { return }
             self.emitNavigationEvent(
@@ -742,6 +789,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.customUserAgent = effectiveUA
         webView.isInspectable = inspectable
         webView.configuration.preferences.setValue(inspectable, forKey: "developerExtrasEnabled")
+        Self.applyStorageBlockingPolicy(for: privacySettings.cookiesPolicy, to: webView.configuration.preferences)
 
         let activeURL = currentURL ?? currentAdBlockURL
         let group = DispatchGroup()
@@ -826,6 +874,33 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     var interactionState: Any? {
         get { webView.interactionState }
         set { webView.interactionState = newValue }
+    }
+
+    /// Returns the WebContent helper PID if launched, without sending IPC.
+    var webContentProcessID: pid_t? {
+        let selector = NSSelectorFromString("_webProcessIdentifier")
+        guard let method = class_getInstanceMethod(type(of: webView), selector) else { return nil }
+        typealias GetterFn = @convention(c) (AnyObject, Selector) -> pid_t
+        let fn = unsafeBitCast(method_getImplementation(method), to: GetterFn.self)
+        let pid = fn(webView, selector)
+        return pid > 0 ? pid : nil
+    }
+
+    /// Physical memory footprint of this page's WebContent process via kernel `proc_pid_rusage`
+    /// (zero IPC — never wakes a suspended or swapped-out process).
+    var webContentFootprintBytes: UInt64? {
+        guard let pid = webContentProcessID else { return nil }
+        return Self.physicalFootprintBytes(for: pid)
+    }
+
+    static func physicalFootprintBytes(for pid: pid_t) -> UInt64? {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        return result == 0 ? info.ri_phys_footprint : nil
     }
 
     var magnification: CGFloat {
@@ -1008,6 +1083,8 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
 
         isDOMReadyForCurrentNav = false
+        backForwardNavigationToken &+= 1
+        pendingBackForwardToken = nil
         if let url = effectiveRequest.url, url.isFileURL {
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         } else {
@@ -1017,6 +1094,8 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func reload() {
         isDOMReadyForCurrentNav = false
+        backForwardNavigationToken &+= 1
+        pendingBackForwardToken = nil
         guard isReadyForNavigation else {
             if pendingLoadRequest == nil {
                 pendingReload = true
@@ -1028,13 +1107,130 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func goBack() {
-        isDOMReadyForCurrentNav = false
-        webView.goBack()
+        navigateBackOrForward(isBack: true)
     }
 
     func goForward() {
+        navigateBackOrForward(isBack: false)
+    }
+
+    private func navigateBackOrForward(isBack: Bool) {
+        let targetItem = isBack ? webView.backForwardList.backItem : webView.backForwardList.forwardItem
+        let previousURL = webView.url
         isDOMReadyForCurrentNav = false
-        webView.goForward()
+        backForwardNavigationToken &+= 1
+        let token = backForwardNavigationToken
+        pendingBackForwardToken = token
+
+        let navigation = isBack ? webView.goBack() : webView.goForward()
+        if navigation == nil, let targetItem, Self.isCrossOrigin(from: previousURL, to: targetItem.url) {
+            if webView.go(to: targetItem) == nil {
+                webView.load(URLRequest(url: targetItem.url))
+            }
+        }
+
+        invalidateWebViewDisplay()
+
+        // Guard against macOS WKWebView stalls where history/URL moves back but the document stays
+        // on the previous URL or restores an empty/unpainted bfcache surface.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.verifyBackForwardRenderedIfNeeded(token: token)
+        }
+    }
+
+    private func invalidateWebViewDisplay() {
+        webView.needsLayout = true
+        webView.needsDisplay = true
+        webView.layer?.setNeedsDisplay()
+    }
+
+    private func verifyBackForwardRenderedIfNeeded(token: UInt64) {
+        guard pendingBackForwardToken == token,
+              backForwardNavigationToken == token,
+              !webView.isLoading,
+              let currentURL = webView.url,
+              let scheme = currentURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else {
+            return
+        }
+
+        pendingBackForwardToken = nil
+        let probeJS = """
+        (function(){
+            var b = document.body;
+            var hasContent = !!(b && (b.childElementCount > 0 || (b.innerText && b.innerText.trim().length > 0)));
+            return [location.href || '', hasContent];
+        })()
+        """
+        webView.evaluateJavaScript(probeJS) { [weak self] result, error in
+            guard let self,
+                  self.backForwardNavigationToken == token,
+                  !self.webView.isLoading
+            else {
+                return
+            }
+
+            let pair = result as? [Any]
+            let documentHref = pair?.first as? String
+            let hasBodyContent = (pair?.dropFirst().first as? Bool) ?? false
+
+            if error != nil || Self.shouldReloadAfterBackForwardCheck(
+                webViewURL: self.webView.url,
+                documentHref: documentHref,
+                hasBodyContent: hasBodyContent
+            ) {
+                self.backForwardNavigationToken &+= 1
+                self.webView.reload()
+            } else {
+                self.invalidateWebViewDisplay()
+            }
+        }
+    }
+
+    static func isCrossOrigin(from lhs: URL?, to rhs: URL?) -> Bool {
+        guard let lhs, let rhs else { return false }
+        let lhsScheme = lhs.scheme?.lowercased()
+        let rhsScheme = rhs.scheme?.lowercased()
+        let lhsHost = lhs.host?.lowercased()
+        let rhsHost = rhs.host?.lowercased()
+        return lhsScheme != rhsScheme || lhsHost != rhsHost || lhs.port != rhs.port
+    }
+
+    static func shouldReloadAfterBackForwardCheck(
+        webViewURL: URL?,
+        documentHref: String?,
+        hasBodyContent: Bool
+    ) -> Bool {
+        guard let webViewURL,
+              let scheme = webViewURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else {
+            return false
+        }
+        guard hasBodyContent else {
+            return true
+        }
+        guard let documentHref,
+              !documentHref.isEmpty,
+              let docURL = URL(string: documentHref) ?? URL(string: documentHref, encodingInvalidCharacters: true)
+        else {
+            return true
+        }
+        return !urlsRepresentSameDocumentLocation(webViewURL, docURL)
+    }
+
+    private static func urlsRepresentSameDocumentLocation(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard !isCrossOrigin(from: lhs, to: rhs) else { return false }
+        let lhsPath = lhs.path.isEmpty ? "/" : lhs.path
+        let rhsPath = rhs.path.isEmpty ? "/" : rhs.path
+        guard lhsPath == rhsPath else { return false }
+        let lhsQuery = lhs.query ?? ""
+        let rhsQuery = rhs.query ?? ""
+        guard lhsQuery == rhsQuery else { return false }
+        let lhsFragment = lhs.fragment ?? ""
+        let rhsFragment = rhs.fragment ?? ""
+        return lhsFragment == rhsFragment
     }
 
     func stopLoading() {
@@ -1246,10 +1442,16 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         hasInstalledAgentRuntime = false
         onFindResult = nil
         delegate = nil
+        pendingBackForwardToken = nil
+        if let linoWebView = webView as? LinoWKWebView {
+            linoWebView.onSwipeNavigate = nil
+        }
+        urlObservation?.invalidate()
         titleObservation?.invalidate()
         loadingObservation?.invalidate()
         canGoBackObservation?.invalidate()
         canGoForwardObservation?.invalidate()
+        urlObservation = nil
         titleObservation = nil
         loadingObservation = nil
         canGoBackObservation = nil
@@ -1282,14 +1484,31 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
         }
 
-        // Drop page content before release so WebKit can retire the WebContent
-        // helper promptly instead of keeping a warm process around after hibernate/quit.
-        if webView.url != nil {
-            webView.loadHTMLString("", baseURL: nil)
-            webView.stopLoading()
-        }
+        // Close the underlying WebPageProxy directly instead of calling `loadHTMLString("")`,
+        // which would promote a suspended/swapped-out WebContent process back to Foreground.
         webView.removeFromSuperview()
+        if !isTornDown {
+            isTornDown = true
+            closeWebViewIfNeeded()
+        }
         Self.unregisterPage(for: webView)
+    }
+
+    private func closeWebViewIfNeeded() {
+        let isClosedSelector = NSSelectorFromString("_isClosed")
+        if let method = class_getInstanceMethod(type(of: webView), isClosedSelector) {
+            typealias GetterFn = @convention(c) (AnyObject, Selector) -> Bool
+            let isClosed = unsafeBitCast(method_getImplementation(method), to: GetterFn.self)
+            if isClosed(webView, isClosedSelector) {
+                return
+            }
+        }
+        let closeSelector = NSSelectorFromString("_close")
+        if let method = class_getInstanceMethod(type(of: webView), closeSelector) {
+            typealias CloseFn = @convention(c) (AnyObject, Selector) -> Void
+            let close = unsafeBitCast(method_getImplementation(method), to: CloseFn.self)
+            close(webView, closeSelector)
+        }
     }
 
     func bypassSSL(for host: String) {
@@ -1348,9 +1567,48 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         )
     }
 
-    private func handleCancelledNavigationError(_ error: Error) -> Bool {
+    static func isExternalAppURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
+            return false
+        }
+        return !WKWebView.handlesURLScheme(scheme)
+    }
+
+    @discardableResult
+    static func openExternalURLIfHandled(
+        _ url: URL,
+        resolveApp: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) },
+        selfBundleID: String? = Bundle.main.bundleIdentifier,
+        openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    ) -> Bool {
+        guard isExternalAppURL(url), let appURL = resolveApp(url) else {
+            return false
+        }
+        if let selfBundleID, Bundle(url: appURL)?.bundleIdentifier == selfBundleID {
+            return false
+        }
+        return openURL(url)
+    }
+
+    static func shouldIgnoreNavigationError(_ error: Error) -> Bool {
         let nsError = error as NSError
-        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+            return true
+        }
+        // WebKitErrorDomain non-page errors:
+        // 101 CannotShowURL (unhandled custom scheme),
+        // 102 FrameLoadInterruptedByPolicyChange (policy cancel, download, Universal/external handoff),
+        // 204 PlugInWillHandleLoad (media/PDF handled natively).
+        if nsError.domain == "WebKitErrorDomain",
+           nsError.code == 101 || nsError.code == 102 || nsError.code == 204
+        {
+            return true
+        }
+        return false
+    }
+
+    private func handleCancelledNavigationError(_ error: Error) -> Bool {
+        Self.shouldIgnoreNavigationError(error)
     }
 
     private func mapInjectionTime(_ injectionTime: BrowserUserScriptInjectionTime) -> WKUserScriptInjectionTime {
@@ -1454,6 +1712,12 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         if navigationAction.shouldPerformDownload {
             isDownloadNavigation = true
             decisionHandler(.download)
+            return
+        }
+
+        if let url = navigationAction.request.url, Self.isExternalAppURL(url) {
+            _ = Self.openExternalURLIfHandled(url)
+            decisionHandler(.cancel)
             return
         }
 
@@ -1561,6 +1825,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        invalidateWebViewDisplay()
         if !isDownloadNavigation {
             lastCommittedURL = webView.url
             emitNavigationEvent(
@@ -1575,6 +1840,7 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isDOMReadyForCurrentNav = true
+        invalidateWebViewDisplay()
         if !isDownloadNavigation {
             lastCommittedURL = webView.url
             emitNavigationEvent(
@@ -1587,6 +1853,9 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             originalURL = nil
         }
         resolveNavigationWaiters(with: .success(webView.url))
+        if let token = pendingBackForwardToken {
+            verifyBackForwardRenderedIfNeeded(token: token)
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -1620,16 +1889,19 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             return
         }
 
+        let ignored = handleCancelledNavigationError(error)
+        let restoredURL = ignored ? (webView.url ?? originalURL) : webView.url
         emitNavigationEvent(
             phase: .finished,
-            url: webView.url,
+            url: restoredURL,
             title: webView.title,
             progress: 100.0,
             isLoading: false
         )
 
-        if handleCancelledNavigationError(error) {
-            resolveNavigationWaiters(with: .success(webView.url))
+        if ignored {
+            originalURL = nil
+            resolveNavigationWaiters(with: .success(restoredURL))
             return
         }
 
@@ -1759,15 +2031,40 @@ final class BrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         )
     }
 
+    static func applyStorageBlockingPolicy(for policy: CookiesPolicy, to preferences: WKPreferences) {
+        let rawPolicy: Int
+        switch policy {
+        case .allowAll:
+            rawPolicy = 0 // WKStorageBlockingPolicyAllowAll
+        case .blockThirdParty:
+            rawPolicy = 1 // WKStorageBlockingPolicyBlockThirdParty
+        case .blockAll:
+            rawPolicy = 2 // WKStorageBlockingPolicyBlockAll
+        }
+        let selector = NSSelectorFromString("_setStorageBlockingPolicy:")
+        guard let method = class_getInstanceMethod(type(of: preferences), selector) else { return }
+        typealias SetterFn = @convention(c) (AnyObject, Selector, Int) -> Void
+        let fn = unsafeBitCast(method_getImplementation(method), to: SetterFn.self)
+        fn(preferences, selector, rawPolicy)
+    }
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        if let url = navigationAction.request.url, Self.isExternalAppURL(url) {
+            _ = Self.openExternalURLIfHandled(url)
+            return nil
+        }
+
         guard let delegate else { return nil }
 
-        let popupWebView = LinoWKWebView(frame: .zero, configuration: configuration)
+        let initialFrame = webView.bounds.isEmpty
+            ? NSRect(x: 0, y: 0, width: 1024, height: 768)
+            : webView.bounds
+        let popupWebView = LinoWKWebView(frame: initialFrame, configuration: configuration)
         popupWebView.handlesBackForwardSwipeGestures = pageConfiguration.allowsBackForwardNavigationGestures
         popupWebView.customUserAgent = (pageConfiguration.userAgent?.isEmpty == false)
             ? pageConfiguration.userAgent

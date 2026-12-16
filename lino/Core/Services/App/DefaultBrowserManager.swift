@@ -7,7 +7,6 @@
 
 import AppKit
 import Combine
-import CoreServices
 
 class DefaultBrowserManager: ObservableObject {
     static let shared = DefaultBrowserManager()
@@ -47,22 +46,37 @@ class DefaultBrowserManager: ObservableObject {
         }
     }
 
-    static func checkIsDefault() -> Bool {
-        guard let testURL = URL(string: "http://example.com"),
-              let appURL = NSWorkspace.shared.urlForApplication(toOpen: testURL),
-              let appBundle = Bundle(url: appURL)
-        else {
-            return false
+    static func checkIsDefault(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        resolveApp: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+    ) -> Bool {
+        guard let bundleIdentifier else { return false }
+        for scheme in ["http", "https"] {
+            guard let testURL = URL(string: "\(scheme)://example.com"),
+                  let appURL = resolveApp(testURL),
+                  Bundle(url: appURL)?.bundleIdentifier == bundleIdentifier
+            else {
+                return false
+            }
         }
-
-        return appBundle.bundleIdentifier == Bundle.main.bundleIdentifier
+        return true
     }
 
     static func requestSetAsDefault() {
-        guard let bundleID = Bundle.main.bundleIdentifier as CFString? else { return }
-        LSSetDefaultHandlerForURLScheme("http" as CFString, bundleID)
-        LSSetDefaultHandlerForURLScheme("https" as CFString, bundleID)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        let appURL = Bundle.main.bundleURL
+        let bundleID = Bundle.main.bundleIdentifier
+        // Modern NSWorkspace API prompts once and atomically updates http/https/html/default-browser.
+        NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "http") { error in
+            if error == nil,
+               let bundleID,
+               let httpsURL = URL(string: "https://example.com"),
+               NSWorkspace.shared.urlForApplication(toOpen: httpsURL).flatMap(Bundle.init(url:))?.bundleIdentifier != bundleID
+            {
+                NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "https") { _ in
+                    DefaultBrowserManager.shared.refreshAsync()
+                }
+                return
+            }
             DefaultBrowserManager.shared.refreshAsync()
         }
     }

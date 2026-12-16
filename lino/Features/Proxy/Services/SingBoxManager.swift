@@ -310,8 +310,9 @@ final class SingBoxManager {
 
             try process.run()
 
-            // Actively probe loopback readiness instead of a blind fixed sleep (typically ready in 10-25ms)
-            let isReady = waitForLoopbackPortReady(port: port, process: process, timeout: 1.2)
+            // Actively probe loopback readiness instead of a blind fixed sleep (typically ready in 10-25ms,
+            // up to ~4s on cold macOS XProtect/syspolicyd verification of the bundled binary).
+            let isReady = waitForLoopbackPortReady(port: port, process: process, timeout: 4.0)
 
             guard isReady, process.isRunning else {
                 process.terminationHandler = nil
@@ -444,60 +445,189 @@ final class SingBoxManager {
         }
     }
 
+    private func waitForLoopbackPortReadyAsync(port: Int, process: Process, timeout: TimeInterval) async -> Bool {
+        let deadline = CFAbsoluteTimeGetCurrent() + timeout
+        while CFAbsoluteTimeGetCurrent() < deadline {
+            if Task.isCancelled || !process.isRunning { return false }
+            if canConnectLoopback(port: port) { return true }
+            try? await Task.sleep(nanoseconds: 15_000_000) // 15ms
+        }
+        return !Task.isCancelled && process.isRunning && canConnectLoopback(port: port)
+    }
+
+    private func reusableRunningPort(
+        for binding: SpaceProxyBinding,
+        savedProxies: [SavedProxyProfile]
+    ) -> Int? {
+        lock.lock()
+        let snapshot = Array(instances.values)
+        lock.unlock()
+
+        for instance in snapshot where instance.process.isRunning && instance.binding == binding {
+            if case .savedProxy = binding, instance.savedProxies != savedProxies {
+                continue
+            }
+            if canConnectLoopback(port: instance.port) {
+                return instance.port
+            }
+        }
+        return nil
+    }
+
     // MARK: - Latency & Exit IP Testing
+
+    enum ConnectionProbeEndpoint: CaseIterable {
+        case ipWhoIs
+        case ipInfo
+        case ipSB
+        case cloudflareTrace
+
+        var url: URL {
+            switch self {
+            case .ipWhoIs: return URL(string: "https://ipwho.is/")!
+            case .ipInfo: return URL(string: "https://ipinfo.io/json")!
+            case .ipSB: return URL(string: "https://api.ip.sb/geoip")!
+            case .cloudflareTrace: return URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!
+            }
+        }
+    }
+
+    static func parseConnectionTestResponse(
+        endpoint: ConnectionProbeEndpoint,
+        data: Data,
+        latencyMs: Int
+    ) -> ProxyConnectionTestResult? {
+        switch endpoint {
+        case .ipWhoIs:
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            if let success = json["success"] as? Bool, !success {
+                return nil
+            }
+            guard let ip = json["ip"] as? String, !ip.isEmpty else { return nil }
+            let countryCode = json["country_code"] as? String
+            let tzDict = json["timezone"] as? [String: Any]
+            let timezone = tzDict?["id"] as? String
+            return ProxyConnectionTestResult(
+                exitIP: ip,
+                countryCode: countryCode,
+                timezone: timezone,
+                latencyMs: latencyMs
+            )
+
+        case .ipInfo:
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let ip = json["ip"] as? String, !ip.isEmpty
+            else { return nil }
+            return ProxyConnectionTestResult(
+                exitIP: ip,
+                countryCode: json["country"] as? String,
+                timezone: json["timezone"] as? String,
+                latencyMs: latencyMs
+            )
+
+        case .ipSB:
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let ip = json["ip"] as? String, !ip.isEmpty
+            else { return nil }
+            return ProxyConnectionTestResult(
+                exitIP: ip,
+                countryCode: json["country_code"] as? String,
+                timezone: json["timezone"] as? String,
+                latencyMs: latencyMs
+            )
+
+        case .cloudflareTrace:
+            guard let text = String(data: data, encoding: .utf8) else { return nil }
+            var fields: [String: String] = [:]
+            for line in text.split(separator: "\n") {
+                let parts = line.split(separator: "=", maxSplits: 1)
+                if parts.count == 2 {
+                    fields[String(parts[0]).trimmingCharacters(in: .whitespaces)] =
+                        String(parts[1]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            guard let ip = fields["ip"], !ip.isEmpty else { return nil }
+            return ProxyConnectionTestResult(
+                exitIP: ip,
+                countryCode: fields["loc"],
+                timezone: nil,
+                latencyMs: latencyMs
+            )
+        }
+    }
 
     func testHTTPSLatency(
         for node: ProxyNode,
         timeout: TimeInterval = 8.0
     ) async -> Int? {
-        guard let binURL = binaryURL,
-              let port = allocateFreePort()
-        else { return nil }
+        var tempProcess: Process?
+        var tempConfigURL: URL?
 
-        let tempId = UUID()
-        let configDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("lino-singbox-test", isDirectory: true)
-        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-        let configURL = configDir.appendingPathComponent("\(tempId.uuidString).json")
-
-        let process = Process()
         defer {
-            if process.isRunning { process.terminate() }
-            try? FileManager.default.removeItem(at: configURL)
+            if let p = tempProcess, p.isRunning { p.terminate() }
+            if let u = tempConfigURL { try? FileManager.default.removeItem(at: u) }
         }
 
-        do {
-            let configData = try SingBoxConfigBuilder.buildConfigData(
-                listenPort: port,
-                binding: .node(node),
-                savedProxies: [],
-                physicalInterface: nil
-            )
-            try configData.write(to: configURL, options: .atomic)
+        let port: Int
+        if let existingPort = reusableRunningPort(for: .node(node), savedProxies: []) {
+            port = existingPort
+        } else {
+            guard let binURL = binaryURL,
+                  let allocatedPort = allocateFreePort()
+            else { return nil }
 
-            process.executableURL = binURL
-            process.arguments = ["run", "-c", configURL.path]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run()
+            let configDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("lino-singbox-test", isDirectory: true)
+            try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+            let configURL = configDir.appendingPathComponent("\(UUID().uuidString).json")
+            tempConfigURL = configURL
 
-            try await Task.sleep(nanoseconds: 180_000_000)
-            if Task.isCancelled { return nil }
+            do {
+                let configData = try SingBoxConfigBuilder.buildConfigData(
+                    listenPort: allocatedPort,
+                    binding: .node(node),
+                    savedProxies: [],
+                    physicalInterface: nil
+                )
+                try configData.write(to: configURL, options: .atomic)
 
-            let session = makeSOCKS5Session(port: port, timeout: timeout)
-            guard let url = URL(string: "https://cp.cloudflare.com/generate_204") else { return nil }
+                let process = Process()
+                process.executableURL = binURL
+                process.arguments = ["run", "-c", configURL.path]
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+                tempProcess = process
 
-            let start = CFAbsoluteTimeGetCurrent()
-            let (_, response) = try await session.data(from: url)
-            let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - start) * 1000)
-
-            if let http = response as? HTTPURLResponse, (200 ..< 400).contains(http.statusCode) {
-                return max(1, elapsedMs)
+                guard await waitForLoopbackPortReadyAsync(port: allocatedPort, process: process, timeout: 4.0) else {
+                    return nil
+                }
+                port = allocatedPort
+            } catch {
+                return nil
             }
-            return nil
-        } catch {
-            return nil
         }
+
+        let session = makeProxySession(port: port, timeout: timeout)
+        defer { session.finishTasksAndInvalidate() }
+
+        let probeURLs = [
+            URL(string: "https://cp.cloudflare.com/generate_204")!,
+            URL(string: "https://www.gstatic.com/generate_204")!
+        ]
+        for url in probeURLs {
+            if Task.isCancelled { return nil }
+            let start = CFAbsoluteTimeGetCurrent()
+            if let (_, response) = try? await session.data(from: url),
+               let http = response as? HTTPURLResponse,
+               (200 ..< 400).contains(http.statusCode)
+            {
+                return max(1, Int((CFAbsoluteTimeGetCurrent() - start) * 1000))
+            }
+        }
+        return nil
     }
 
     func testConnection(
@@ -515,88 +645,96 @@ final class SingBoxManager {
         }
 
         if binding.requiresSingBox {
-            guard let binURL = binaryURL,
-                  let port = allocateFreePort()
-            else { return nil }
-
-            let physicalIface: String?
-            if case .direct(let bypass) = binding, bypass {
-                physicalIface = activePhysicalInterface()
+            let port: Int
+            if let existingPort = reusableRunningPort(for: binding, savedProxies: savedProxies) {
+                port = existingPort
             } else {
-                physicalIface = nil
+                guard let binURL = binaryURL,
+                      let allocatedPort = allocateFreePort()
+                else { return nil }
+
+                let physicalIface: String?
+                if case .direct(let bypass) = binding, bypass {
+                    physicalIface = activePhysicalInterface()
+                } else {
+                    physicalIface = nil
+                }
+
+                let configDir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("lino-singbox-test", isDirectory: true)
+                try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+                let configURL = configDir.appendingPathComponent("probe-\(UUID().uuidString).json")
+                tempConfigURL = configURL
+
+                do {
+                    let data = try SingBoxConfigBuilder.buildConfigData(
+                        listenPort: allocatedPort,
+                        binding: binding,
+                        savedProxies: savedProxies,
+                        physicalInterface: physicalIface
+                    )
+                    try data.write(to: configURL, options: .atomic)
+
+                    let process = Process()
+                    process.executableURL = binURL
+                    process.arguments = ["run", "-c", configURL.path]
+                    process.standardOutput = FileHandle.nullDevice
+                    process.standardError = FileHandle.nullDevice
+                    try process.run()
+                    tempProcess = process
+
+                    guard await waitForLoopbackPortReadyAsync(port: allocatedPort, process: process, timeout: 4.0) else {
+                        return nil
+                    }
+                    port = allocatedPort
+                } catch {
+                    return nil
+                }
             }
-
-            let configDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("lino-singbox-test", isDirectory: true)
-            try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-            let configURL = configDir.appendingPathComponent("probe-\(UUID().uuidString).json")
-            tempConfigURL = configURL
-
-            do {
-                let data = try SingBoxConfigBuilder.buildConfigData(
-                    listenPort: port,
-                    binding: binding,
-                    savedProxies: savedProxies,
-                    physicalInterface: physicalIface
-                )
-                try data.write(to: configURL, options: .atomic)
-
-                let process = Process()
-                process.executableURL = binURL
-                process.arguments = ["run", "-c", configURL.path]
-                process.standardOutput = FileHandle.nullDevice
-                process.standardError = FileHandle.nullDevice
-                try process.run()
-                tempProcess = process
-
-                try await Task.sleep(nanoseconds: 450_000_000)
-                session = makeSOCKS5Session(port: port, timeout: timeout)
-            } catch {
-                return nil
-            }
+            session = makeProxySession(port: port, timeout: min(timeout, 6.0))
         } else {
             let cfg = URLSessionConfiguration.ephemeral
-            cfg.timeoutIntervalForRequest = timeout
+            cfg.timeoutIntervalForRequest = min(timeout, 6.0)
+            cfg.timeoutIntervalForResource = timeout
             if case .direct = binding {
-                cfg.connectionProxyDictionary = [:]
+                cfg.connectionProxyDictionary = [
+                    kCFNetworkProxiesHTTPEnable as String: 0,
+                    kCFNetworkProxiesHTTPSEnable as String: 0,
+                    kCFNetworkProxiesSOCKSEnable as String: 0,
+                    kCFNetworkProxiesProxyAutoConfigEnable as String: 0
+                ]
             }
             session = URLSession(configuration: cfg)
         }
+        defer { session.finishTasksAndInvalidate() }
 
-        guard let url = URL(string: "https://ipwho.is/") else { return nil }
-        let start = CFAbsoluteTimeGetCurrent()
-        do {
-            let (data, response) = try await session.data(from: url)
+        for endpoint in ConnectionProbeEndpoint.allCases {
+            if Task.isCancelled { return nil }
+            let start = CFAbsoluteTimeGetCurrent()
+            guard let (data, response) = try? await session.data(from: endpoint.url),
+                  let http = response as? HTTPURLResponse,
+                  (200 ..< 300).contains(http.statusCode)
+            else {
+                continue
+            }
             let latencyMs = max(1, Int((CFAbsoluteTimeGetCurrent() - start) * 1000))
-            guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let ip = json["ip"] as? String
-            else { return nil }
-
-            let countryCode = json["country_code"] as? String
-            let tzDict = json["timezone"] as? [String: Any]
-            let timezone = tzDict?["id"] as? String
-            return ProxyConnectionTestResult(
-                exitIP: ip,
-                countryCode: countryCode,
-                timezone: timezone,
-                latencyMs: latencyMs
-            )
-        } catch {
-            return nil
+            if let parsed = Self.parseConnectionTestResponse(endpoint: endpoint, data: data, latencyMs: latencyMs) {
+                return parsed
+            }
         }
+        return nil
     }
 
     // MARK: - Helpers
 
-    private func makeSOCKS5Session(port: Int, timeout: TimeInterval) -> URLSession {
+    private func makeProxySession(port: Int, timeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout
-        config.connectionProxyDictionary = [
-            kCFNetworkProxiesSOCKSEnable as String: 1,
-            kCFNetworkProxiesSOCKSProxy as String: "127.0.0.1",
-            kCFNetworkProxiesSOCKSPort as String: port
-        ]
+        config.timeoutIntervalForResource = max(timeout, 10.0)
+        if let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) {
+            let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+            config.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
+        }
         return URLSession(configuration: config)
     }
 

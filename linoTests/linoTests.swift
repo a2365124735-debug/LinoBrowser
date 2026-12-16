@@ -661,12 +661,21 @@ struct LinoTests {
 
     @Test @MainActor func fileDropOverlayPassesClicksAndRegistersFileTypes() {
         let overlay = FileDropOverlayView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        // Idle / click: never claim (cmux pointerDrag-only policy).
+        // Idle / click / scroll: never claim and never query the drag pasteboard via IPC.
         #expect(overlay.hitTest(NSPoint(x: 200, y: 150)) == nil)
-        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDown, pasteboardTypes: [.fileURL]) == false)
-        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseUp, pasteboardTypes: [.fileURL]) == false)
+        var pasteboardReads = 0
+        let readPasteboard: () -> [NSPasteboard.PasteboardType]? = {
+            pasteboardReads += 1
+            return [.fileURL]
+        }
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .scrollWheel, pasteboardTypes: readPasteboard()) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .mouseMoved, pasteboardTypes: readPasteboard()) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDown, pasteboardTypes: readPasteboard()) == false)
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseUp, pasteboardTypes: readPasteboard()) == false)
+        #expect(pasteboardReads == 0)
         #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDragged, pasteboardTypes: nil) == false)
-        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDragged, pasteboardTypes: [.fileURL]))
+        #expect(FileDropOverlayView.shouldClaimHitTest(eventType: .leftMouseDragged, pasteboardTypes: readPasteboard()))
+        #expect(pasteboardReads == 1)
         #expect(overlay.registeredDraggedTypes.contains(.fileURL))
 
         let window = NSWindow(
@@ -2090,6 +2099,93 @@ struct LinoTests {
         settings.tabAliveTimeout = 60 * 60
         tabManager.enforceLiveWebViewBudget(maxLiveCount: 1, containers: [container])
         #expect(flowTab.isWebViewReady == false)
+    }
+
+    @Test @MainActor func memoryPressureTargetsRunawayTabsAndAvoidsMassKillingLightweightTabs() throws {
+        let modelContainer = try ModelConfiguration.createLinoContainer(isPrivate: true)
+        let modelContext = ModelContext(modelContainer)
+        let historyManager = HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
+        let downloadManager = DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
+        let mediaController = MediaController()
+        let tabManager = TabManager(
+            modelContainer: modelContainer,
+            modelContext: modelContext,
+            mediaController: mediaController
+        )
+        tabManager.defaultHistoryManager = historyManager
+        tabManager.defaultDownloadManager = downloadManager
+        let container = try #require(tabManager.activeContainer)
+        defer { tabManager.teardownAllLiveWebViews() }
+
+        let now = Date()
+        var tabs: [Lino.Tab] = []
+        for idx in 0..<9 {
+            let tab = Lino.Tab(
+                url: URL(string: "about:blank")!,
+                title: "Tab \(idx)",
+                container: container,
+                type: .normal,
+                order: idx + 1,
+                historyManager: historyManager,
+                downloadManager: downloadManager,
+                tabManager: tabManager,
+                isPrivate: true
+            )
+            modelContext.insert(tab)
+            container.tabs.append(tab)
+            tabManager.activateTab(tab)
+            tabs.append(tab)
+        }
+        // tabs[8] is active; tabs[0..7] are background (tabs[3] is a runaway 900 MB process).
+        let runawayTab = tabs[3]
+        for (idx, tab) in tabs.dropLast().enumerated() {
+            tab.lastAccessedAt = now.addingTimeInterval(-Double((8 - idx) * 180))
+        }
+        var footprints: [UUID: UInt64] = [:]
+        for tab in tabs {
+            footprints[tab.id] = 48 * 1024 * 1024
+        }
+        footprints[runawayTab.id] = 900 * 1024 * 1024
+
+        // 1) Warning pressure evicts ONLY the single runaway heavy tab; all 7 lightweight tabs survive.
+        tabManager.handleMemoryPressure(
+            level: .warning,
+            now: now,
+            containers: [container],
+            footprintProvider: { footprints[$0.id] }
+        )
+        #expect(runawayTab.isWebViewReady == false)
+        #expect(tabs.last?.isWebViewReady == true)
+        let survivingAfterWarning = tabs.dropLast().filter(\.isWebViewReady).count
+        #expect(survivingAfterWarning == 7)
+
+        // 2) Critical pressure incrementally evicts at most 3 oldest lightweight tabs, preserving >= 4.
+        tabManager.handleMemoryPressure(
+            level: .critical,
+            now: now,
+            containers: [container],
+            footprintProvider: { footprints[$0.id] }
+        )
+        let survivingAfterCritical1 = tabs.dropLast().filter(\.isWebViewReady).count
+        #expect(survivingAfterCritical1 == 4)
+
+        // 3) Back-to-back critical pulse within cooldown (10s) is ignored; floor of 4 is preserved even after cooldown.
+        tabManager.handleMemoryPressure(
+            level: .critical,
+            now: now.addingTimeInterval(10),
+            containers: [container],
+            footprintProvider: { footprints[$0.id] }
+        )
+        #expect(tabs.dropLast().filter(\.isWebViewReady).count == 4)
+
+        tabManager.handleMemoryPressure(
+            level: .critical,
+            now: now.addingTimeInterval(45),
+            containers: [container],
+            footprintProvider: { footprints[$0.id] }
+        )
+        #expect(tabs.dropLast().filter(\.isWebViewReady).count == 4)
+        #expect(tabs.last?.isWebViewReady == true)
     }
 
     @Test func isValidURLMatchesDomainsIPsAndRejectsNonHosts() {

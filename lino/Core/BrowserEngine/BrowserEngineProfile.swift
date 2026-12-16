@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import ObjectiveC
 @preconcurrency import WebKit
 
 final class BrowserEngineProfile {
@@ -7,7 +8,7 @@ final class BrowserEngineProfile {
         case unset
         case system
         case direct
-        case socks5(Int)
+        case localProxy(Int)
         case failClosed
     }
 
@@ -41,7 +42,7 @@ final class BrowserEngineProfile {
                   spaceId == self.identifier
             else { return }
             if let port = note.userInfo?["port"] as? Int {
-                self.applyResolvedProxyState(.socks5(port), forceApply: true)
+                self.applyResolvedProxyState(.localProxy(port), forceApply: true)
             } else {
                 self.applyResolvedProxyState(.failClosed, forceApply: true)
             }
@@ -52,6 +53,15 @@ final class BrowserEngineProfile {
         if let observer = singBoxRestartObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+    }
+
+    static func applyTrackingPreventionPolicy(for policy: CookiesPolicy, to dataStore: WKWebsiteDataStore) {
+        let shouldEnableITP = (policy != .allowAll)
+        let selector = NSSelectorFromString("_setResourceLoadStatisticsEnabled:")
+        guard let method = class_getInstanceMethod(type(of: dataStore), selector) else { return }
+        typealias SetterFn = @convention(c) (AnyObject, Selector, Bool) -> Void
+        let fn = unsafeBitCast(method_getImplementation(method), to: SetterFn.self)
+        fn(dataStore, selector, shouldEnableITP)
     }
 
     func applyCookiePolicyIfNeeded(
@@ -69,6 +79,7 @@ final class BrowserEngineProfile {
 
         let wkPolicy: WKHTTPCookieStore.CookiePolicy = (policy == .blockAll) ? .disallow : .allow
         let apply = { [dataStore] in
+            Self.applyTrackingPreventionPolicy(for: policy, to: dataStore)
             dataStore.httpCookieStore.setCookiePolicy(wkPolicy, completionHandler: completion)
         }
         if Thread.isMainThread {
@@ -103,7 +114,6 @@ final class BrowserEngineProfile {
         proxyLock.unlock()
         cookiePolicyLock.lock()
         let cookieApplied = lastAppliedCookiePolicy == privacySettings.cookiesPolicy
-            || (lastAppliedCookiePolicy == nil && privacySettings.cookiesPolicy == .allowAll)
         cookiePolicyLock.unlock()
         return proxyApplied && cookieApplied
     }
@@ -133,17 +143,19 @@ final class BrowserEngineProfile {
         switch state {
         case .unset, .system, .direct:
             configurations = []
-        case .socks5(let port):
+        case .localProxy(let port):
             if let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) {
                 let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
-                configurations = [ProxyConfiguration(socksv5Proxy: endpoint)]
+                var proxy = ProxyConfiguration(httpCONNECTProxy: endpoint)
+                proxy.excludedDomains = ["localhost", "127.0.0.1", "::1", "*.local"]
+                configurations = [proxy]
             } else {
                 let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: 1)!)
-                configurations = [ProxyConfiguration(socksv5Proxy: endpoint)]
+                configurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
             }
         case .failClosed:
             let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: 1)!)
-            configurations = [ProxyConfiguration(socksv5Proxy: endpoint)]
+            configurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
         }
 
         let apply = { [dataStore] in
@@ -183,7 +195,7 @@ final class BrowserEngineProfile {
             binding: binding,
             savedProxies: savedProxies
         ) {
-            applyResolvedProxyState(.socks5(port))
+            applyResolvedProxyState(.localProxy(port))
         } else {
             applyResolvedProxyState(.failClosed)
         }
@@ -230,7 +242,7 @@ final class BrowserEngineProfile {
             binding: binding,
             savedProxies: savedProxies
         ) {
-            applyResolvedProxyState(.socks5(existingPort), completion: finishWithTimezoneCheck)
+            applyResolvedProxyState(.localProxy(existingPort), completion: finishWithTimezoneCheck)
             return
         }
 
@@ -245,7 +257,7 @@ final class BrowserEngineProfile {
                     return
                 }
                 if let port {
-                    self.applyResolvedProxyState(.socks5(port), completion: finishWithTimezoneCheck)
+                    self.applyResolvedProxyState(.localProxy(port), completion: finishWithTimezoneCheck)
                 } else {
                     self.applyResolvedProxyState(.failClosed, completion: finishWithTimezoneCheck)
                 }

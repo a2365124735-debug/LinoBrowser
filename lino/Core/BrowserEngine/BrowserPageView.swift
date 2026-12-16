@@ -57,9 +57,10 @@ final class BrowserPageHostView: NSView {
             }
         }
         let previousPage = hostedPage
-        host(contentView: newPage?.contentView)
+        host(contentView: newPage?.contentView, keepPreviousCompositing: keepPreviousCompositing)
         if let previousPage, previousPage !== newPage, !keepPreviousCompositing {
             previousPage.setHidden(true)
+            mountedPagesByViewID.removeValue(forKey: ObjectIdentifier(previousPage.contentView))
         }
         if let newPage {
             newPage.setHidden(false)
@@ -68,7 +69,7 @@ final class BrowserPageHostView: NSView {
         pruneDeadPages()
     }
 
-    func host(contentView newContentView: NSView?) {
+    func host(contentView newContentView: NSView?, keepPreviousCompositing: Bool = false) {
         let previousContentView = hostedContentView
         let isSameContentView = previousContentView === newContentView
 
@@ -79,15 +80,25 @@ final class BrowserPageHostView: NSView {
         let shouldRestoreFirstResponder = shouldTransferFirstResponder(from: previousContentView)
 
         if let previousContentView, previousContentView !== newContentView {
-            // Keep sibling tab views mounted in the same NSWindow and toggle `isHidden` instead of
-            // `removeFromSuperview()`, preventing Chromium RenderWidgetHostViewCocoa compositor loss,
-            // #1E1E1E black screens, and resize/reparent jumps on tab switches.
             previousContentView.isHidden = true
+            if !keepPreviousCompositing {
+                // Detach inactive WKWebViews from the NSWindow hierarchy so WebKit's
+                // `inactiveSchedulingPolicy = .suspend` can freeze JS/layout, mark GPU layers
+                // volatile, and avoid broadcasting window activity-state IPC to hidden tabs.
+                if previousContentView.superview === self {
+                    previousContentView.removeFromSuperview()
+                }
+                mountedPagesByViewID.removeValue(forKey: ObjectIdentifier(previousContentView))
+            }
         }
 
         guard let newContentView else {
-            if let previousContentView {
-                previousContentView.isHidden = true
+            if !keepPreviousCompositing {
+                for subview in subviews {
+                    subview.isHidden = true
+                    subview.removeFromSuperview()
+                }
+                mountedPagesByViewID.removeAll()
             }
             hostedContentView = nil
             hostedPage = nil
@@ -110,6 +121,14 @@ final class BrowserPageHostView: NSView {
             addSubview(newContentView)
         }
 
+        if !keepPreviousCompositing {
+            for subview in subviews where subview !== newContentView {
+                subview.isHidden = true
+                subview.removeFromSuperview()
+                mountedPagesByViewID.removeValue(forKey: ObjectIdentifier(subview))
+            }
+        }
+
         if bounds.width > 0, bounds.height > 0, newContentView.frame != bounds {
             newContentView.frame = bounds
         }
@@ -118,6 +137,7 @@ final class BrowserPageHostView: NSView {
 
         needsLayout = true
         newContentView.needsLayout = true
+        newContentView.needsDisplay = true
 
         if shouldRestoreFirstResponder {
             window?.makeFirstResponder(newContentView)

@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import Foundation
+import Network
 import SwiftUI
 
 final class FaviconService: ObservableObject {
@@ -173,12 +174,9 @@ final class FaviconService: ObservableObject {
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 12
         config.httpMaximumConnectionsPerHost = 4
-        if let socks5Port {
-            config.connectionProxyDictionary = [
-                kCFNetworkProxiesSOCKSEnable as String: 1,
-                kCFNetworkProxiesSOCKSProxy as String: "127.0.0.1",
-                kCFNetworkProxiesSOCKSPort as String: socks5Port
-            ]
+        if let socks5Port, let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: socks5Port)) {
+            let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+            config.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
         }
         let created = URLSession(configuration: config)
         stateLock.lock()

@@ -17,7 +17,7 @@ struct BrowserPageHostViewTests {
         #expect(contentView.frame == host.bounds)
     }
 
-    @Test func switchingContentViewsKeepsSiblingMountedAndHidesOldView() {
+    @Test func switchingContentViewsDetachesOldViewForWebKitSuspensionAndReattachesCleanly() {
         let host = makeHost()
         let firstContentView = TrackingContentView()
         let secondContentView = TrackingContentView()
@@ -25,21 +25,22 @@ struct BrowserPageHostViewTests {
         host.host(contentView: firstContentView)
         host.host(contentView: secondContentView)
 
-        #expect(host.subviews.count == 2)
+        #expect(host.subviews.count == 1)
         #expect(host.hostedContentView === secondContentView)
-        #expect(firstContentView.superview === host)
+        #expect(firstContentView.superview == nil)
         #expect(firstContentView.isHidden == true)
-        #expect(firstContentView.removeFromSuperviewCalls == 0)
+        #expect(firstContentView.removeFromSuperviewCalls == 1)
         #expect(secondContentView.superview === host)
         #expect(secondContentView.isHidden == false)
 
-        // Switching back reuses the mounted sibling with zero superview transitions
-        let transitionsBeforeReturn = firstContentView.superviewTransitions
+        // Switching back re-mounts the first view and detaches the second
         host.host(contentView: firstContentView)
+        #expect(host.subviews.count == 1)
         #expect(host.hostedContentView === firstContentView)
+        #expect(firstContentView.superview === host)
         #expect(firstContentView.isHidden == false)
+        #expect(secondContentView.superview == nil)
         #expect(secondContentView.isHidden == true)
-        #expect(firstContentView.superviewTransitions == transitionsBeforeReturn)
     }
 
     @Test func updatingWithSameContentViewIsANoOp() {
@@ -56,7 +57,7 @@ struct BrowserPageHostViewTests {
         #expect(contentView.superviewTransitions == transitionCountAfterFirstAttach)
     }
 
-    @Test func clearingContentViewHidesHostedSubviewAndDetachRemovesIt() {
+    @Test func clearingContentViewDetachesHostedSubview() {
         let host = makeHost()
         let contentView = TrackingContentView()
 
@@ -65,8 +66,6 @@ struct BrowserPageHostViewTests {
 
         #expect(host.hostedContentView == nil)
         #expect(contentView.isHidden == true)
-
-        host.detach(contentView: contentView)
         #expect(host.subviews.isEmpty)
         #expect(contentView.superview == nil)
     }
@@ -100,14 +99,75 @@ struct BrowserPageHostViewTests {
 
         host.host(contentView: staleContentView)
 
-        #expect(host.subviews.count == 2)
+        #expect(host.subviews.count == 1)
         #expect(host.hostedContentView === staleContentView)
-        #expect(firstContentView.superview === host)
+        #expect(firstContentView.superview == nil)
         #expect(firstContentView.isHidden == true)
         #expect(staleContentView.superview === host)
         #expect(staleContentView.isHidden == false)
         #expect(staleContentView.superviewTransitions == staleSuperviewTransitions)
         #expect(staleContentView.removeFromSuperviewCalls == 0)
+    }
+
+    @Test func browserPageUsesSuspendPolicyPreservesDOMAcrossDetachAndClosesWithoutReload() async throws {
+        let host = makeHost()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+
+        let profile = BrowserEngineProfile(identifier: UUID(), isPrivate: true)
+        let config = BrowserPageConfiguration.linoDefault(
+            userScripts: [],
+            privacySettings: SpacePrivacySettings()
+        )
+        let page = BrowserPage(profile: profile, configuration: config, delegate: nil)
+        defer { page.teardown() }
+
+        let webView = try #require(page.contentView as? WKWebView)
+        #expect(webView.configuration.preferences.inactiveSchedulingPolicy == .suspend)
+
+        host.host(page: page)
+        webView.loadHTMLString("<!doctype html><html><body><script>window.__linoState = 42;</script>ok</body></html>", baseURL: URL(string: "https://example.com"))
+        var ready = false
+        for _ in 0..<80 {
+            if let val = try? await webView.evaluateJavaScript("window.__linoState") as? Int, val == 42 {
+                ready = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try #require(ready)
+        #expect(page.webContentProcessID != nil)
+        #expect((page.webContentFootprintBytes ?? 0) > 0)
+
+        // Detach (switching to another tab) removes WKWebView from the window hierarchy.
+        host.host(page: nil)
+        #expect(webView.superview == nil)
+        #expect(webView.window == nil)
+
+        // Re-attaching restores the exact live DOM/JS state with zero reload.
+        host.host(page: page)
+        #expect(webView.superview === host)
+        #expect(webView.window === window)
+        let preserved = try? await webView.evaluateJavaScript("window.__linoState") as? Int
+        #expect(preserved == 42)
+
+        // Teardown closes the WebView directly without starting a blank navigation.
+        page.teardown()
+        #expect(webView.superview == nil)
+        let isClosedSel = NSSelectorFromString("_isClosed")
+        if let method = class_getInstanceMethod(type(of: webView), isClosedSel) {
+            typealias GetterFn = @convention(c) (AnyObject, Selector) -> Bool
+            let isClosed = unsafeBitCast(method_getImplementation(method), to: GetterFn.self)
+            #expect(isClosed(webView, isClosedSel) == true)
+        }
     }
 
     @Test func linkPreviewPillIsHitTestTransparentAndUpdatesVisibility() {

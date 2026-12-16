@@ -593,6 +593,7 @@ final class BrowserContentPaneViewController: NSViewController {
             pageHostView.host(page: page)
             pageHostView.isHidden = false
         } else {
+            pageHostView.host(page: nil)
             pageHostView.isHidden = true
         }
 
@@ -821,13 +822,13 @@ final class BrowserContentPaneViewController: NSViewController {
             handleMiddleClick(at: event.locationInWindow, contentView: contentView, page: page)
             return nil
         case 3:
-            if page.canGoBack {
-                DispatchQueue.main.async { page.goBack() }
+            if activeTab.canGoBack {
+                DispatchQueue.main.async { activeTab.goBack() }
             }
             return nil
         case 4:
-            if page.canGoForward {
-                DispatchQueue.main.async { page.goForward() }
+            if activeTab.canGoForward {
+                DispatchQueue.main.async { activeTab.goForward() }
             }
             return nil
         default:
@@ -1085,7 +1086,6 @@ private struct ActiveTabTransientOverlay: View {
                     onGoBack: tab.canGoBack
                         ? {
                             tab.goBack()
-                            tab.clearNavigationError()
                         } : nil,
                     onContinueAnyway: {
                         tab.continueToInsecureSite()

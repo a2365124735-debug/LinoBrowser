@@ -7,6 +7,8 @@ set -euo pipefail
 #   ./scripts/build-unsigned.sh
 #
 # Environment variables:
+#   TARGET_ARCH=arm64|x86_64   Target CPU architecture (default: arm64)
+#   SING_BOX_BIN=<path>        Optional override path for arch-matched sing-box binary
 #   SKIP_DMG=1                 Skip DMG packaging and stop after signing build/Lino.app
 #   DMG_SKIP_FINDER_LAYOUT=1   Skip Finder AppleScript window layout when creating DMG
 #
@@ -26,14 +28,30 @@ BUILD_NUMBER="$(awk '/^[[:space:]]*CURRENT_PROJECT_VERSION:/ {print $2; exit}' p
 [[ -n "$VERSION" ]] || die "Failed to read MARKETING_VERSION from project.yml"
 [[ -n "$BUILD_NUMBER" ]] || die "Failed to read CURRENT_PROJECT_VERSION from project.yml"
 
-DMG_NAME="Lino-Browser-${VERSION}.dmg"
-DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-$ROOT_DIR/build/DerivedData}"
+TARGET_ARCH="${TARGET_ARCH:-arm64}"
+case "$TARGET_ARCH" in
+    arm64)
+        DMG_NAME="Lino-Browser-${VERSION}.dmg"
+        XCODE_DESTINATION="platform=macOS,arch=arm64"
+        FEED_URL_OVERRIDE=""
+        ;;
+    x86_64)
+        DMG_NAME="Lino-Browser-${VERSION}-intel.dmg"
+        XCODE_DESTINATION="generic/platform=macOS"
+        FEED_URL_OVERRIDE="https://github.com/the-lino/LinoBrowser/releases/latest/download/appcast-intel.xml"
+        ;;
+    *)
+        die "Unsupported TARGET_ARCH: ${TARGET_ARCH} (expected arm64 or x86_64)"
+        ;;
+esac
+DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-$ROOT_DIR/build/DerivedData-${TARGET_ARCH}}"
 ENTITLEMENTS_PATH="$ROOT_DIR/lino/Info/lino-unsigned.entitlements"
 SKIP_DMG="${SKIP_DMG:-0}"
+SING_BOX_BIN="${SING_BOX_BIN:-}"
 
 [[ -f "$ENTITLEMENTS_PATH" ]] || die "Missing entitlements file: $ENTITLEMENTS_PATH"
 
-step "Building unsigned (ad-hoc) Lino Browser v${VERSION} (${BUILD_NUMBER})"
+step "Building unsigned (ad-hoc) Lino Browser v${VERSION} (${BUILD_NUMBER}) [${TARGET_ARCH}]"
 
 mkdir -p build
 rm -rf build/Lino.app "build/${DMG_NAME}" "$DERIVED_DATA_PATH/Build/Products/Release/Lino.app"
@@ -41,15 +59,17 @@ rm -rf build/Lino.app "build/${DMG_NAME}" "$DERIVED_DATA_PATH/Build/Products/Rel
 echo "Generating Xcode project..."
 xcodegen
 
-echo "Compiling Release arm64 build..."
+echo "Compiling Release ${TARGET_ARCH} build..."
 BUILD_ARGS=(
     build
     -project Lino.xcodeproj
     -scheme lino
     -configuration Release
-    -destination "platform=macOS,arch=arm64"
+    -destination "$XCODE_DESTINATION"
     -derivedDataPath "$DERIVED_DATA_PATH"
     -skipPackagePluginValidation
+    ARCHS="$TARGET_ARCH"
+    ONLY_ACTIVE_ARCH=NO
     CODE_SIGNING_ALLOWED=NO
     CODE_SIGNING_REQUIRED=NO
     CODE_SIGN_IDENTITY=
@@ -70,9 +90,26 @@ BUILT_APP="$DERIVED_DATA_PATH/Build/Products/Release/Lino.app"
 echo "Copying app bundle to build/Lino.app..."
 ditto "$BUILT_APP" "build/Lino.app"
 
-# Verify critical bundled binaries exist
+if [[ -n "$SING_BOX_BIN" ]]; then
+    [[ -x "$SING_BOX_BIN" ]] || die "SING_BOX_BIN is not executable: $SING_BOX_BIN"
+    rm -f "build/Lino.app/Contents/Resources/bin/sing-box"
+    cp "$SING_BOX_BIN" "build/Lino.app/Contents/Resources/bin/sing-box"
+    chmod +x "build/Lino.app/Contents/Resources/bin/sing-box"
+fi
+
+if [[ -n "$FEED_URL_OVERRIDE" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :SUFeedURL $FEED_URL_OVERRIDE" "build/Lino.app/Contents/Info.plist"
+fi
+
+# Verify critical bundled binaries exist and match TARGET_ARCH
 [[ -x "build/Lino.app/Contents/Helpers/lino-agent" ]] || die "Missing bundled helper: Contents/Helpers/lino-agent"
 [[ -x "build/Lino.app/Contents/Resources/bin/sing-box" ]] || die "Missing bundled binary: Contents/Resources/bin/sing-box"
+while IFS= read -r bin; do
+    info="$(file "$bin")"
+    if [[ "$info" == *"Mach-O"* && "$info" != *"$TARGET_ARCH"* ]]; then
+        die "Architecture mismatch (expected ${TARGET_ARCH}): ${info}"
+    fi
+done < <(find "build/Lino.app" -type f)
 
 step "Applying ad-hoc code signatures (bottom-up)"
 

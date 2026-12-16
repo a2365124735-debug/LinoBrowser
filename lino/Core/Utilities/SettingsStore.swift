@@ -662,7 +662,8 @@ class SettingsStore: ObservableObject {
                 latest.resolvedProxyTimezone = timezone
                 latest.resolvedProxyCountryCode = result.countryCode
                 self.setEnvironmentSettings(latest, for: containerId)
-                self.notifySpaceEnvironmentSettingsChanged(for: containerId, reloadTabs: true)
+                // Never force-reload live tabs when background GeoIP finishes, or active OAuth/verification flows break.
+                self.notifySpaceEnvironmentSettingsChanged(for: containerId, reloadTabs: false)
             }
         }
     }

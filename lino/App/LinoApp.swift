@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import Foundation
 import SwiftData
 import SwiftUI
@@ -60,6 +61,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         registerAppleEventHandlers()
+        ASWebAuthenticationSessionWebBrowserSessionManager.shared.sessionHandler = WebAuthenticationSessionHandler.shared
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -104,6 +106,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         handleIncomingURLs(urls)
     }
 
+    func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = userActivity.webpageURL
+        else {
+            return false
+        }
+        handleIncomingURLs([url])
+        return true
+    }
+
     private func registerAppleEventHandlers() {
         let manager = NSAppleEventManager.shared()
         manager.setEventHandler(
@@ -125,7 +141,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         withReplyEvent replyEvent: NSAppleEventDescriptor
     ) {
         guard let urlString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-              let url = URL(string: urlString)
+              let url = URL(string: urlString) ?? URL(string: urlString, encodingInvalidCharacters: true)
         else { return }
         handleIncomingURLs([url])
     }
@@ -168,6 +184,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func presentInitialWindowIfNeeded() {
+        if ASWebAuthenticationSessionWebBrowserSessionManager.shared.wasLaunchedByAuthenticationServices {
+            return
+        }
         guard !OnboardingWindowController.shared.isVisible else { return }
         if !pendingIncomingURLs.isEmpty {
             if preferredBrowserWindow() == nil {

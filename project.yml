@@ -49,6 +49,7 @@ targets:
       - package: SafariConverterLib
         product: ContentBlockerConverter
       - sdk: WebKit.framework
+      - sdk: AuthenticationServices.framework
       - sdk: Network.framework
       - sdk: LocalAuthentication.framework
 
@@ -63,8 +64,13 @@ targets:
           DST_DIR="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Resources/bin"
           if [ -f "$SRC_BIN" ]; then
               mkdir -p "$DST_DIR"
-              cp -f "$SRC_BIN" "$DST_DIR/sing-box"
+              # Unlink first so arm64 never overwrites an existing executable inode in-place (prevents AMFI SIGKILL -9).
+              rm -f "$DST_DIR/sing-box"
+              cp "$SRC_BIN" "$DST_DIR/sing-box"
               chmod +x "$DST_DIR/sing-box"
+              SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:-}"
+              if [ -z "$SIGN_ID" ]; then SIGN_ID="-"; fi
+              codesign --force --sign "$SIGN_ID" --timestamp=none "$DST_DIR/sing-box" || true
           fi
 
       - name: "Copy lino-agent Helper"
@@ -77,23 +83,25 @@ targets:
           DST_DIR="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Helpers"
           if [ -f "$SRC_HELPER" ]; then
               mkdir -p "$DST_DIR"
-              cp -f "$SRC_HELPER" "$DST_DIR/lino-agent"
+              rm -f "$DST_DIR/lino-agent"
+              cp "$SRC_HELPER" "$DST_DIR/lino-agent"
               chmod +x "$DST_DIR/lino-agent"
-              if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
-                  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DST_DIR/lino-agent" || true
-              fi
+              SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:-}"
+              if [ -z "$SIGN_ID" ]; then SIGN_ID="-"; fi
+              codesign --force --sign "$SIGN_ID" --timestamp=none "$DST_DIR/lino-agent" || true
           fi
     postBuildScripts:
-      - name: "Trim Sparkle Framework (Release arm64)"
+      - name: "Trim Sparkle Framework (Release)"
         script: |
           set -euo pipefail
           if [ "$CONFIGURATION" != "Release" ]; then exit 0; fi
           SPARKLE_FW="$BUILT_PRODUCTS_DIR/$PRODUCT_NAME.app/Contents/Frameworks/Sparkle.framework"
           [ -d "$SPARKLE_FW" ] || exit 0
-          # Thin universal Sparkle binaries to arm64-only
+          # Thin universal Sparkle binaries to the active target architecture (arm64 or x86_64)
+          THIN_ARCH="${ARCHS%% *}"
           find "$SPARKLE_FW" -type f -perm +111 | while IFS= read -r bin; do
               if file "$bin" | grep -q "universal binary"; then
-                  lipo -thin arm64 "$bin" -output "${bin}.arm64" && mv -f "${bin}.arm64" "$bin"
+                  lipo -thin "$THIN_ARCH" "$bin" -output "${bin}.${THIN_ARCH}" && mv -f "${bin}.${THIN_ARCH}" "$bin"
               fi
           done
           # Prune non-en/zh Sparkle locales
@@ -159,6 +167,11 @@ targets:
               - public.xhtml
         NSUserActivityTypes:
           - NSUserActivityTypeBrowsingWeb
+        ASWebAuthenticationSessionWebBrowserSupportCapabilities:
+          IsSupported: true
+          EphemeralBrowserSessionIsSupported: true
+          CallbackURLMatchingIsSupported: true
+          AdditionalHeaderFieldsAreSupported: true
         NSHumanReadableCopyright: "© 2026 Lino Browser"
         LSMinimumSystemVersion: "15.0"
         LSApplicationCategoryType: public.app-category.web-browser
@@ -168,8 +181,8 @@ targets:
         SWIFT_VERSION: 5.9
         ARCHS: arm64
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 110
+        MARKETING_VERSION: 1.0.1
+        CURRENT_PROJECT_VERSION: 111
         PRODUCT_NAME: Lino
         PRODUCT_BUNDLE_IDENTIFIER: com.linobrowser.app
         GENERATE_INFOPLIST_FILE: YES

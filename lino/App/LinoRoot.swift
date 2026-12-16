@@ -4,6 +4,7 @@ import Inject
 #endif
 import SwiftData
 import SwiftUI
+@preconcurrency import WebKit
 
 private struct WindowServicesEnvironmentKey: EnvironmentKey {
     static let defaultValue: WindowServicesHost? = nil
@@ -55,6 +56,18 @@ final class WindowServicesHost: ObservableObject {
         for host in liveHosts.allObjects {
             host.tabManager.teardownAllLiveWebViews()
         }
+    }
+
+    /// Returns the persistent WebKit data store for the active non-private Space, if a browser window is live.
+    static func preferredActiveDataStore() -> WKWebsiteDataStore? {
+        let nonPrivateHosts = liveHosts.allObjects.filter { !$0.privacyMode.isPrivate }
+        let preferredHost = nonPrivateHosts.first(where: { $0.window === NSApp.keyWindow })
+            ?? nonPrivateHosts.first(where: { $0.window?.isVisible == true })
+            ?? nonPrivateHosts.first
+        guard let container = preferredHost?.tabManager.activeContainer, !container.isEphemeral else {
+            return nil
+        }
+        return BrowserEngine.shared.makeProfile(identifier: container.id, isPrivate: false).dataStore
     }
 
     init(isPrivate: Bool) {

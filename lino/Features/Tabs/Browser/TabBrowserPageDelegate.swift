@@ -55,6 +55,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
                 in: tab.container,
                 url: navigationAction.request.url,
                 page: popupPage,
+                openerTab: tab,
                 historyManager: tab.historyManager,
                 downloadManager: tab.downloadManager,
                 focusAfterOpening: shouldFocus,
@@ -86,13 +87,14 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             }
 
         case .committed:
+            tab.clearNavigationError()
             if tab.isLoading != event.isLoading {
                 tab.isLoading = event.isLoading
             }
             tab.loadingProgress = event.progress
             tab.navigationState.update(
                 isLoading: event.isLoading,
-                canGoBack: page.canGoBack,
+                canGoBack: tab.canGoBack,
                 canGoForward: page.canGoForward
             )
             if let url = event.url {
@@ -111,9 +113,12 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             if tab.isLoading != event.isLoading {
                 tab.isLoading = event.isLoading
             }
+            if let url = event.url, !tab.hasNavigationError, tab.url != url {
+                tab.updateURL(url)
+            }
             tab.navigationState.update(
                 isLoading: event.isLoading,
-                canGoBack: page.canGoBack,
+                canGoBack: tab.canGoBack,
                 canGoForward: page.canGoForward
             )
 
@@ -132,7 +137,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             tab.loadingProgress = event.progress
             tab.navigationState.update(
                 isLoading: event.isLoading,
-                canGoBack: page.canGoBack,
+                canGoBack: tab.canGoBack,
                 canGoForward: page.canGoForward
             )
             if let title = event.title, !title.isEmpty, tab.title != title {
