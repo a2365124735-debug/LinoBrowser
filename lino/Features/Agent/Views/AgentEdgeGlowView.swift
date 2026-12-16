@@ -34,7 +34,7 @@ struct AgentEdgeGlowOverlay: View {
     }
 }
 
-private struct AgentEdgeGlowRepresentable: NSViewRepresentable {
+struct AgentEdgeGlowRepresentable: NSViewRepresentable {
     let cornerRadius: CGFloat
     let roundTopCorners: Bool
 

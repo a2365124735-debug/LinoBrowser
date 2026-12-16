@@ -62,6 +62,8 @@ class TabManager: ObservableObject {
     let tabSearchingService: TabSearchingProviding
     weak var defaultHistoryManager: HistoryManager?
     weak var defaultDownloadManager: DownloadManager?
+    /// Set true only for in-memory preview sandboxes so activating tabs never spawns WKWebViews.
+    var suppressesWebViewCreation: Bool = false
 
     private var cleanupTimer: Timer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
@@ -106,7 +108,8 @@ class TabManager: ObservableObject {
         modelContainer: ModelContainer,
         modelContext: ModelContext,
         mediaController: MediaController,
-        tabSearchingService: TabSearchingProviding = TabSearchingService()
+        tabSearchingService: TabSearchingProviding = TabSearchingService(),
+        startBackgroundMaintenance: Bool = true
     ) {
         self.modelContainer = modelContainer
         self.modelContext = modelContext
@@ -115,9 +118,11 @@ class TabManager: ObservableObject {
 
         initializeActiveContainerAndTab()
 
-        // Start automatic cleanup timer (every minute) and memory pressure monitor
-        startCleanupTimer()
-        startMemoryPressureMonitoring()
+        if startBackgroundMaintenance {
+            // Start automatic cleanup timer (every minute) and memory pressure monitor
+            startCleanupTimer()
+            startMemoryPressureMonitoring()
+        }
     }
 
     // MARK: - Public API's
@@ -751,29 +756,31 @@ class TabManager: ObservableObject {
         }
 
         // Lazy load WebView if not ready
-        if !tab.isWebViewReady {
-            tab.isAgentLiteMode = false
-            tab.restoreTransientState(
-                historyManager: tab.historyManager ?? resolvedHistoryManager(),
-                downloadManager: tab.downloadManager ?? resolvedDownloadManager(),
-                tabManager: self,
-                isPrivate: tab.isPrivate
-            )
-        } else if tab.isAgentLiteMode {
-            // Auto-upgrade smart lite Agent tab to full rendering when the user views it
-            tab.isAgentLiteMode = false
-            if let page = tab.browserPage {
-                Task { @MainActor in
-                    await page.setLiteResourceBlocking(false)
-                    page.reload()
+        if !suppressesWebViewCreation {
+            if !tab.isWebViewReady {
+                tab.isAgentLiteMode = false
+                tab.restoreTransientState(
+                    historyManager: tab.historyManager ?? resolvedHistoryManager(),
+                    downloadManager: tab.downloadManager ?? resolvedDownloadManager(),
+                    tabManager: self,
+                    isPrivate: tab.isPrivate
+                )
+            } else if tab.isAgentLiteMode {
+                // Auto-upgrade smart lite Agent tab to full rendering when the user views it
+                tab.isAgentLiteMode = false
+                if let page = tab.browserPage {
+                    Task { @MainActor in
+                        await page.setLiteResourceBlocking(false)
+                        page.reload()
+                    }
                 }
             }
+            tab.browserPage?.setHidden(false)
+            if !tab.colorUpdated {
+                tab.updateHeaderColor()
+            }
+            enforceLiveWebViewBudget()
         }
-        tab.browserPage?.setHidden(false)
-        if !tab.colorUpdated {
-            tab.updateHeaderColor()
-        }
-        enforceLiveWebViewBudget()
         scheduleDeferredSave()
     }
 

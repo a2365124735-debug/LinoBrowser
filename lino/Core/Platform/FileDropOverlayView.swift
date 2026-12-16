@@ -62,10 +62,13 @@ final class FileDropOverlayView: NSView {
 
     // MARK: - Hit testing (cmux)
 
+    private static let fileTypeSet: Set<NSPasteboard.PasteboardType> = Set(fileTypes)
+
     /// Pure policy for tests / callers: claim only on pointer-drag + file pasteboard.
+    /// Evaluates `pasteboardTypes` lazily so scrollWheel/mouseMoved hit-tests never hit `pboard` IPC.
     static func shouldClaimHitTest(
         eventType: NSEvent.EventType?,
-        pasteboardTypes: [NSPasteboard.PasteboardType]?
+        pasteboardTypes: @autoclosure () -> [NSPasteboard.PasteboardType]?
     ) -> Bool {
         switch eventType {
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
@@ -73,21 +76,12 @@ final class FileDropOverlayView: NSView {
         default:
             return false
         }
-        return hasFileURL(pasteboardTypes)
+        return hasFileURL(pasteboardTypes())
     }
 
     static func hasFileURL(_ pasteboardTypes: [NSPasteboard.PasteboardType]?) -> Bool {
         guard let pasteboardTypes else { return false }
-        let fileTypes: Set<NSPasteboard.PasteboardType> = [
-            .fileURL,
-            NSPasteboard.PasteboardType("public.file-url"),
-            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
-            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
-            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type"),
-            NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData"),
-            NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-name"),
-        ]
-        return pasteboardTypes.contains { fileTypes.contains($0) }
+        return pasteboardTypes.contains { fileTypeSet.contains($0) }
     }
 
     /// mygo: WebKit answers `.none` while the page handles the drag asynchronously.
@@ -105,9 +99,12 @@ final class FileDropOverlayView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // `point` is in superview coordinates. Shell sizes this view to the content card only.
-        guard frame.contains(point) else { return nil }
-        let types = NSPasteboard(name: .drag).types
-        guard Self.shouldClaimHitTest(eventType: NSApp.currentEvent?.type, pasteboardTypes: types) else {
+        guard frame.contains(point),
+              Self.shouldClaimHitTest(
+                  eventType: NSApp.currentEvent?.type,
+                  pasteboardTypes: NSPasteboard(name: .drag).types
+              )
+        else {
             return nil
         }
         return self

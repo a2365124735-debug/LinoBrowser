@@ -12,19 +12,27 @@ struct OnboardingRootView: View {
     private var colors: OnboardingColors { OnboardingColors(colorScheme: colorScheme) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topChrome
-                .frame(height: 46)
-
-            if viewModel.isCoverPage {
-                CoverStepView(onStart: {
-                    viewModel.goNext()
-                })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+        Group {
+            if viewModel.isBootstrapping {
+                OnboardingInitializationView(viewModel: viewModel)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.99)))
             } else {
-                setupTwoBandView
-                    .transition(.opacity)
+                VStack(spacing: 0) {
+                    topChrome
+                        .frame(height: 46)
+
+                    if viewModel.isCoverPage {
+                        CoverStepView(onStart: {
+                            viewModel.goNext()
+                        })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                    } else {
+                        setupTwoBandView
+                            .transition(.opacity)
+                    }
+                }
             }
         }
         .frame(width: 920, height: 620)
@@ -32,6 +40,7 @@ struct OnboardingRootView: View {
         .background(
             BlurEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
         )
+        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32), value: viewModel.isBootstrapping)
         .toast(manager: ToastManager.shared)
     }
 
@@ -47,14 +56,14 @@ struct OnboardingRootView: View {
 
                 navigationRow
                     .frame(maxWidth: 780)
-                    .padding(.bottom, 18)
+                    .padding(.bottom, 16)
             }
             .padding(.horizontal, 40)
-            .frame(height: 290)
+            .frame(height: 276)
 
-            // Lower band: persistent live half-window of Lino rising from the bottom edge
-            LiveLinoHalfWindowPreview(viewModel: viewModel)
-                .padding(.horizontal, 40)
+            // Lower band: persistent real Lino UI window rising from the bottom edge
+            OnboardingRealLinoPreview(viewModel: viewModel)
+                .padding(.horizontal, 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -133,13 +142,17 @@ struct OnboardingRootView: View {
         case .language:
             WelcomeStepView()
         case .appearance:
-            AppearanceLayoutStepView()
+            AppearanceLayoutStepView(viewModel: viewModel)
         case .searchEngine:
             SearchEngineStepView()
         case .importData:
             ImportDataStepView(viewModel: viewModel)
         case .privacyAndAgent:
             AgentSetupStepView()
+        case .spaces:
+            SpacesDemoStepView(viewModel: viewModel)
+        case .mediaAndShortcuts:
+            MediaShortcutsStepView(viewModel: viewModel)
         case .ready:
             ReadyStepView(viewModel: viewModel)
         }

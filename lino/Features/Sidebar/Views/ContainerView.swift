@@ -11,6 +11,7 @@ struct ContainerView: View {
 
     @State var isDragging = false
     @State private var draggedItem: UUID?
+    @State private var scrollGate = SidebarScrollGate()
 
     var body: some View {
         let grouped = partitionedTabs
@@ -51,11 +52,12 @@ struct ContainerView: View {
             }
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if !privacyMode.isPrivate {
                         PinnedTabsList(
                             tabs: grouped.pinned,
                             draggedItem: $draggedItem,
+                            scrollGate: scrollGate,
                             onDrag: dragTab,
                             onSelect: selectTab,
                             onPinToggle: togglePin,
@@ -70,6 +72,7 @@ struct ContainerView: View {
                     NormalTabsList(
                         tabs: grouped.normal,
                         draggedItem: $draggedItem,
+                        scrollGate: scrollGate,
                         onDrag: dragTab,
                         onSelect: selectTab,
                         onPinToggle: togglePin,
@@ -81,6 +84,9 @@ struct ContainerView: View {
                         containers: containers
                     )
                 }
+            }
+            .onScrollPhaseChange { _, newPhase in
+                scrollGate.isScrolling = (newPhase != .idle)
             }
         }
     }

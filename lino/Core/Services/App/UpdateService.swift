@@ -46,6 +46,8 @@ class UpdateService: NSObject, ObservableObject {
         do {
             try updater.start()
             updater.automaticallyChecksForUpdates = SettingsStore.shared.autoUpdateEnabled
+            // Keep downloads/installs user-confirmed via Sparkle's update prompt.
+            updater.automaticallyDownloadsUpdates = false
             self.canCheckForUpdates = true
         } catch {
             logger.error("❌ Failed to start updater - Error: \(error.localizedDescription)")

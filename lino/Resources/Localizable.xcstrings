@@ -353,6 +353,22 @@
         }
       }
     },
+    "12 ads & trackers blocked cleanly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12 ads & trackers blocked cleanly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已静默拦截 12 个广告与追踪器"
+          }
+        }
+      }
+    },
     "12 hours": {
       "localizations": {
         "en": {
@@ -593,6 +609,22 @@
         }
       }
     },
+    "AI Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 空间"
+          }
+        }
+      }
+    },
     "About Lino": {
       "localizations": {
         "en": {
@@ -703,6 +735,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "当前空间已关闭广告拦截。"
+          }
+        }
+      }
+    },
+    "Ad Blocking paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ad Blocking paused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "广告拦截已暂停"
           }
         }
       }
@@ -1103,6 +1151,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部空间"
+          }
+        }
+      }
+    },
+    "All set — opening Lino...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All set — opening Lino..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备就绪，正在打开 Lino…"
           }
         }
       }
@@ -1509,6 +1573,22 @@
         }
       }
     },
+    "Auto PiP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto PiP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动画中画"
+          }
+        }
+      }
+    },
     "Auto Picture-in-Picture on tab switch": {
       "localizations": {
         "en": {
@@ -1875,6 +1955,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "内置广告拦截"
+          }
+        }
+      }
+    },
+    "Built-in Space Proxy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in Space Proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space 独立内置代理"
           }
         }
       }
@@ -2505,6 +2601,70 @@
         }
       }
     },
+    "Click + to add a Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click + to add a Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点 + 号新建 Space"
+          }
+        }
+      }
+    },
+    "Click + to create a Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click + to create a Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点 + 号新建 Space"
+          }
+        }
+      }
+    },
+    "Click icons to jump between workspaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click icons to jump between workspaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按底部图标在多个工作区之间切换"
+          }
+        }
+      }
+    },
+    "Click icons to switch Spaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click icons to switch Spaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点这里切换 Space"
+          }
+        }
+      }
+    },
     "Click to grant file access": {
       "localizations": {
         "en": {
@@ -2517,6 +2677,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "点击授权读取文件"
+          }
+        }
+      }
+    },
+    "Clicking element": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clicking element"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在点击元素"
           }
         }
       }
@@ -2601,6 +2777,16 @@
         }
       }
     },
+    "Completing verification…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成验证…"
+          }
+        }
+      }
+    },
     "Confirm": {
       "localizations": {
         "en": {
@@ -2661,6 +2847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已连接"
+          }
+        }
+      }
+    },
+    "Connecting to your phone via Bluetooth…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在通过蓝牙连接手机…"
           }
         }
       }
@@ -2745,6 +2941,22 @@
         }
       }
     },
+    "Control audio from the sidebar, auto-pop Picture-in-Picture on tab switch, copy URLs with ⌘⇧C, and cycle tabs with ⌃Tab.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control audio from the sidebar, auto-pop Picture-in-Picture on tab switch, copy URLs with ⌘⇧C, and cycle tabs with ⌃Tab."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "侧边栏随时控音、切页自动画中画；⌘⇧C 一键复制网址，⌃Tab 快捷切换标签。"
+          }
+        }
+      }
+    },
     "Conventional Search Engines": {
       "localizations": {
         "en": {
@@ -2805,6 +3017,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cookie 已清除"
+          }
+        }
+      }
+    },
+    "Cookies, history, proxy, and browser fingerprint stay inside this Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookies, history, proxy, and browser fingerprint stay inside this Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cookie、历史记录、代理与浏览器指纹均独立保存在该 Space 内"
           }
         }
       }
@@ -3562,6 +3790,22 @@
         }
       }
     },
+    "Design": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Design"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设计"
+          }
+        }
+      }
+    },
     "Designed for focus and speed": {
       "localizations": {
         "en": {
@@ -3590,6 +3834,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入目标"
+          }
+        }
+      }
+    },
+    "Dev": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发"
           }
         }
       }
@@ -3626,6 +3886,22 @@
         }
       }
     },
+    "Direct": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连"
+          }
+        }
+      }
+    },
     "Direct (Bypass System & TUN)": {
       "localizations": {
         "en": {
@@ -3654,6 +3930,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "直连（普通）"
+          }
+        }
+      }
+    },
+    "Direct · WebRTC Protected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct · WebRTC Protected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连 · WebRTC 防泄露"
           }
         }
       }
@@ -4155,6 +4447,22 @@
         }
       }
     },
+    "Environment Isolation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environment Isolation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览器环境隔离"
+          }
+        }
+      }
+    },
     "Ephemeral": {
       "localizations": {
         "en": {
@@ -4568,6 +4876,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "聚焦地址栏"
+          }
+        }
+      }
+    },
+    "Focus Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专注模式"
           }
         }
       }
@@ -5438,6 +5762,22 @@
         }
       }
     },
+    "Importing your selected browser data...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing your selected browser data..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入你选择的浏览器数据…"
+          }
+        }
+      }
+    },
     "Importing...": {
       "localizations": {
         "en": {
@@ -5546,6 +5886,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在初始化…"
+          }
+        }
+      }
+    },
+    "Inspect Page": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect Page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分析页面"
+          }
+        }
+      }
+    },
+    "Inspecting page": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspecting page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取页面"
           }
         }
       }
@@ -5678,6 +6050,38 @@
         }
       }
     },
+    "Isolated Profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立环境"
+          }
+        }
+      }
+    },
+    "Isolated Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔离空间"
+          }
+        }
+      }
+    },
     "Isolated Spaces": {
       "localizations": {
         "en": {
@@ -5706,6 +6110,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "独立 Space 空间，会话与 Cookie 彼此隔离"
+          }
+        }
+      }
+    },
+    "Isolated Spaces, Proxy & Environment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated Spaces, Proxy & Environment"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space 隔离、独立代理与指纹环境"
           }
         }
       }
@@ -5742,6 +6162,38 @@
         }
       }
     },
+    "Isolated tabs, cookies, proxy & environment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated tabs, cookies, proxy & environment"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签、Cookie、代理与指纹环境彼此独立"
+          }
+        }
+      }
+    },
+    "Isolated tabs, cookies, proxy & profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolated tabs, cookies, proxy & profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立标签、Cookie、代理与环境配置"
+          }
+        }
+      }
+    },
     "Japanese (ja-JP)": {
       "localizations": {
         "en": {
@@ -5774,6 +6226,22 @@
         }
       }
     },
+    "Keep work and personal browsing separate — each Space supports its own cookies, built-in proxy, and fingerprint isolation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep work and personal browsing separate — each Space supports its own cookies, built-in proxy, and fingerprint isolation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作与个人浏览互不干扰，每个 Space 均可独立配置 Cookie、内置代理与环境指纹。"
+          }
+        }
+      }
+    },
     "Keep work, personal, and research separated with dedicated tabs, cookies, and proxy environments.": {
       "localizations": {
         "en": {
@@ -5786,6 +6254,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过独立标签页、Cookie 与代理环境，将工作、生活与研究空间彻底隔离。"
+          }
+        }
+      }
+    },
+    "Keeps playing video visible when you switch tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps playing video visible when you switch tabs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换标签页时让正在播放的视频悬浮可见"
           }
         }
       }
@@ -5946,6 +6430,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "一句话配置即可让 AI Agent 在隔离的 Space 中安全操控 Lino。"
+          }
+        }
+      }
+    },
+    "Let local AI assistants browse inside an isolated Space with live rainbow edge glow and transparent cursor feedback.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let local AI assistants browse inside an isolated Space with live rainbow edge glow and transparent cursor feedback."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让本地 AI 助手在隔离空间内安全操作网页，彩虹呼吸光效与光标轨迹全程可见。"
           }
         }
       }
@@ -6154,6 +6654,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在加载表情符号…"
+          }
+        }
+      }
+    },
+    "Loading page rules...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading page rules..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载内容拦截规则…"
+          }
+        }
+      }
+    },
+    "Local AI Agent Control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local AI Agent Control"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地 AI Agent 接管控制"
           }
         }
       }
@@ -6378,6 +6910,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近标签页上限："
+          }
+        }
+      }
+    },
+    "Media PiP & Fast Shortcuts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media PiP & Fast Shortcuts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体画中画与高效快捷键"
           }
         }
       }
@@ -7545,6 +8093,22 @@
         }
       }
     },
+    "Organize Favorites and Pinned tabs cleanly, or press ⌘S anytime to fold the sidebar for distraction-free reading.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize Favorites and Pinned tabs cleanly, or press ⌘S anytime to fold the sidebar for distraction-free reading."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清晰整理收藏与固定标签，随时按下 ⌘S 收起侧边栏，进入沉浸式浏览。"
+          }
+        }
+      }
+    },
     "Organizing %lld bookmarks...": {
       "localizations": {
         "en": {
@@ -7883,6 +8447,38 @@
         }
       }
     },
+    "Per-Space proxy & browser fingerprint can be configured anytime in Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per-Space proxy & browser fingerprint can be configured anytime in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个 Space 的独立代理与浏览器指纹可随时在设置中配置"
+          }
+        }
+      }
+    },
+    "Personal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人"
+          }
+        }
+      }
+    },
     "Phone QR / Security Key": {
       "localizations": {
         "en": {
@@ -7947,6 +8543,22 @@
         }
       }
     },
+    "Picture-in-Picture active": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture-in-Picture active"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画中画播放中"
+          }
+        }
+      }
+    },
     "Pin Tab": {
       "localizations": {
         "en": {
@@ -7991,6 +8603,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "已固定"
+          }
+        }
+      }
+    },
+    "Playing audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playing audio"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在播放音频"
           }
         }
       }
@@ -8087,6 +8715,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在准备 Spaces…"
+          }
+        }
+      }
+    },
+    "Preparing your workspace and preferences...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing your workspace and preferences..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在为你准备空间与偏好设置…"
+          }
+        }
+      }
+    },
+    "Press ⌘T to open the Launcher, then type an engine alias like gpt + Tab to switch search engines or AI instantly.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press ⌘T to open the Launcher, then type an engine alias like gpt + Tab to switch search engines or AI instantly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 ⌘T 唤出启动器，输入 gpt 等别名并按 Tab，即可秒切搜索引擎或 AI 助手。"
           }
         }
       }
@@ -8343,6 +9003,22 @@
         }
       }
     },
+    "Quick Launcher & Search Aliases": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Launcher & Search Aliases"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速启动器与搜索引擎别名"
+          }
+        }
+      }
+    },
     "Quick Setup": {
       "localizations": {
         "en": {
@@ -8355,6 +9031,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "快速接入"
+          }
+        }
+      }
+    },
+    "Quick Tab Switcher": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Tab Switcher"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷标签切换"
           }
         }
       }
@@ -8387,6 +9079,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出 Lino？"
+          }
+        }
+      }
+    },
+    "Reading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阅读"
           }
         }
       }
@@ -9944,6 +10652,38 @@
         }
       }
     },
+    "Sidebar hidden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar hidden"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收起侧边栏"
+          }
+        }
+      }
+    },
+    "Sidebar visible": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar visible"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已展开侧边栏"
+          }
+        }
+      }
+    },
     "Sign In": {
       "localizations": {
         "en": {
@@ -9976,6 +10716,26 @@
         }
       }
     },
+    "Sign in to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录 %@"
+          }
+        }
+      }
+    },
+    "Sign in to %@ as %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 %2$@ 身份登录 %1$@"
+          }
+        }
+      }
+    },
     "Sign in to %@ with Passkey": {
       "localizations": {
         "en": {
@@ -9988,6 +10748,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用通行密钥登录 %@"
+          }
+        }
+      }
+    },
+    "Singapore Proxy · Isolated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Singapore Proxy · Isolated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新加坡代理 · 独立环境"
           }
         }
       }
@@ -10296,6 +11072,22 @@
         }
       }
     },
+    "Summarize this article": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize this article"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总结这篇文章的要点"
+          }
+        }
+      }
+    },
     "Summary": {
       "localizations": {
         "en": {
@@ -10312,6 +11104,22 @@
         }
       }
     },
+    "Summary Extracted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary Extracted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已提取页面摘要"
+          }
+        }
+      }
+    },
     "Suspend inactive tabs after:": {
       "localizations": {
         "en": {
@@ -10324,6 +11132,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "休眠非活动标签页："
+          }
+        }
+      }
+    },
+    "Switch Space at bottom bar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Space at bottom bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部栏切换 Space"
+          }
+        }
+      }
+    },
+    "Switch Spaces from the bottom bar of the sidebar, or click + anytime to create a new isolated Space.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Spaces from the bottom bar of the sidebar, or click + anytime to create a new isolated Space."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在侧边栏底部栏点击图标即可切换不同 Space，随时点击右侧 + 号即可新建独立工作区。"
+          }
+        }
+      }
+    },
+    "Switch and create Spaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch and create Spaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换与新建 Space"
           }
         }
       }
@@ -10936,6 +11792,22 @@
         }
       }
     },
+    "Toggle sidebar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起 / 展开侧边栏"
+          }
+        }
+      }
+    },
     "Token regenerated": {
       "localizations": {
         "en": {
@@ -10948,6 +11820,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "令牌已重新生成"
+          }
+        }
+      }
+    },
+    "Tokyo Proxy · Isolated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tokyo Proxy · Isolated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "东京代理 · 独立环境"
           }
         }
       }
@@ -10985,6 +11873,22 @@
         }
       }
     },
+    "Travel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旅行"
+          }
+        }
+      }
+    },
     "Trending Today": {
       "localizations": {
         "en": {
@@ -11017,6 +11921,22 @@
         }
       }
     },
+    "Try clicking the bottom icons or + directly in the sidebar below": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try clicking the bottom icons or + directly in the sidebar below"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你也可以直接点击下方侧边栏底部的图标或 + 号亲自试试"
+          }
+        }
+      }
+    },
     "Try each workflow below before entering the browser": {
       "localizations": {
         "en": {
@@ -11029,6 +11949,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "进入浏览器前，可以先直接体验这三项核心交互"
+          }
+        }
+      }
+    },
+    "Try ⌘S": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try ⌘S"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试一下 ⌘S"
+          }
+        }
+      }
+    },
+    "Type alias +": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type alias +"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入别名 +"
           }
         }
       }
@@ -11061,6 +12013,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "类型："
+          }
+        }
+      }
+    },
+    "URL Copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL Copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制网址"
           }
         }
       }
@@ -11626,6 +12594,22 @@
         }
       }
     },
+    "Vertical Sidebar & Focus Mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical Sidebar & Focus Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "垂直侧边栏与专注模式"
+          }
+        }
+      }
+    },
     "Website": {
       "localizations": {
         "en": {
@@ -11734,6 +12718,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "每一次点击，都轻盈自如。"
+          }
+        }
+      }
+    },
+    "Work": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Work"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作"
           }
         }
       }
@@ -11946,6 +12946,22 @@
         }
       }
     },
+    "lino-agent completed task safely in its own Space": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lino-agent completed task safely in its own Space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lino-agent 已在独立空间内安全完成操作"
+          }
+        }
+      }
+    },
     "lino-agent installed to ~/.local/bin": {
       "localizations": {
         "en": {
@@ -11958,6 +12974,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "lino-agent 已安装到 ~/.local/bin"
+          }
+        }
+      }
+    },
+    "macOS native WebKit browser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS native WebKit browser"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 原生 WebKit 浏览器"
           }
         }
       }

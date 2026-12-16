@@ -8,16 +8,10 @@ struct ImportDataStepView: View {
     private var colors: OnboardingColors { OnboardingColors(colorScheme: colorScheme) }
 
     var body: some View {
-        Group {
-            if viewModel.isBootstrapping {
-                bootstrapProgressPanel
-            } else {
-                selectionPanel
+        selectionPanel
+            .onAppear {
+                viewModel.prepareImportStepIfNeeded()
             }
-        }
-        .onAppear {
-            viewModel.prepareImportStepIfNeeded()
-        }
     }
 
     private var selectionPanel: some View {
@@ -70,34 +64,6 @@ struct ImportDataStepView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-
-    private var bootstrapProgressPanel: some View {
-        VStack(spacing: 16) {
-            Text(
-                viewModel.bootstrapPhase == .initializing
-                    ? L10n.string("Initializing Lino")
-                    : L10n.string("Importing your data")
-            )
-            .font(.system(size: 22, weight: .semibold))
-            .tracking(-0.4)
-            .foregroundStyle(colors.textPrimary)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(viewModel.bootstrapPhase == .initializing
-                    ? L10n.string("Initialization")
-                    : L10n.string("Import"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(colors.textPrimary)
-
-                ProgressView(value: viewModel.bootstrapProgress)
-                    .progressViewStyle(.linear)
-                    .tint(theme.accent)
-                    .animation(.easeOut(duration: 0.16), value: viewModel.bootstrapProgress)
-            }
-            .frame(maxWidth: 360)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private func browserChip(for source: ImportBrowserSource) -> some View {

@@ -10,6 +10,8 @@ enum OnboardingStep: Int, CaseIterable, Identifiable {
     case searchEngine
     case importData
     case privacyAndAgent
+    case spaces
+    case mediaAndShortcuts
     case ready
 
     var id: Int { rawValue }
@@ -42,6 +44,28 @@ enum OnboardingBootstrapPhase: Equatable {
     case initializing
 }
 
+enum OnboardingShortcutDemoAction: String, CaseIterable, Identifiable {
+    case pip
+    case copyURL
+    case tabSwitcher
+
+    var id: String { rawValue }
+}
+
+enum OnboardingSpacesGuideFocus: Equatable {
+    case switcher
+    case createNew
+}
+
+struct OnboardingInitializationTiming: Sendable {
+    var minimumDuration: TimeInterval = 2.8
+    var completionRampDuration: TimeInterval = 0.35
+    var completionHoldDuration: TimeInterval = 0.30
+    var tickInterval: TimeInterval = 0.05
+
+    static let `default` = OnboardingInitializationTiming()
+}
+
 @MainActor
 final class OnboardingViewModel: ObservableObject {
     @Published var currentStep: OnboardingStep = .cover
@@ -63,12 +87,21 @@ final class OnboardingViewModel: ObservableObject {
     @Published var importSummary: BrowserImportSummary?
     @Published var importErrorMessage: String?
 
-    // Post-continue bootstrap (import → initialize)
+    // Full-window final initialization (deferred import + calm progress)
     @Published var bootstrapPhase: OnboardingBootstrapPhase = .idle
     @Published var bootstrapProgress: Double = 0
 
+    // Interactive real-UI preview triggers driven by setup steps
+    @Published var demoSidebarFocusTrigger: Int = 0
+    @Published var demoSpaceIndex: Int = 0
+    @Published var spacesGuideFocus: OnboardingSpacesGuideFocus = .switcher
+    @Published var spacesGuideTrigger: Int = 0
+    @Published var demoShortcutAction: OnboardingShortcutDemoAction = .pip
+    @Published var demoShortcutTrigger: Int = 0
+    @Published var demoSearchAliasTrigger: Int = 0
+
     var primaryImportedContainerID: UUID? {
-        importSummary?.primaryTargetContainerID
+        importSummary?.primaryTargetContainerID ?? customBootstrapContainerID
     }
 
     var isBootstrapping: Bool {
@@ -79,9 +112,19 @@ final class OnboardingViewModel: ObservableObject {
     private var didImportSucceed = false
     private var importGeneration = 0
     private var bootstrapTask: Task<Void, Never>?
+    private var realWorkTask: Task<Void, Never>?
+    private var customBootstrapContainerID: UUID?
+    private let initializationTiming: OnboardingInitializationTiming
+    private let realBootstrapOverride: (() async -> UUID?)?
     private let onComplete: (UUID?) -> Void
 
-    init(onComplete: @escaping (UUID?) -> Void) {
+    init(
+        initializationTiming: OnboardingInitializationTiming = .default,
+        realBootstrapOverride: (() async -> UUID?)? = nil,
+        onComplete: @escaping (UUID?) -> Void
+    ) {
+        self.initializationTiming = initializationTiming
+        self.realBootstrapOverride = realBootstrapOverride
         self.onComplete = onComplete
     }
 
@@ -101,8 +144,6 @@ final class OnboardingViewModel: ObservableObject {
         switch currentStep {
         case .cover: return "Get Started"
         case .ready: return "Start Browsing"
-        case .importData where isBootstrapping:
-            return bootstrapPhase == .initializing ? "Initializing..." : "Importing..."
         default: return "Continue"
         }
     }
@@ -114,12 +155,10 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     func goNext() {
-        if currentStep == .importData {
-            if isBootstrapping { return }
-            if shouldBootstrapOnContinue {
-                startBootstrapThenAdvance()
-                return
-            }
+        guard !isBootstrapping else { return }
+        if currentStep == .ready {
+            startFinalInitializationAndComplete()
+            return
         }
 
         advanceToNextStep()
@@ -148,9 +187,19 @@ final class OnboardingViewModel: ObservableObject {
         onComplete(primaryImportedContainerID)
     }
 
+    func cancelBootstrap() {
+        importGeneration += 1
+        bootstrapTask?.cancel()
+        bootstrapTask = nil
+        realWorkTask?.cancel()
+        realWorkTask = nil
+        isImporting = false
+        bootstrapPhase = .idle
+    }
+
     // MARK: - Import Helpers
 
-    private var shouldBootstrapOnContinue: Bool {
+    private var shouldImportOnFinalize: Bool {
         !didImportSucceed && !selectedSources.isEmpty
     }
 
@@ -245,64 +294,107 @@ final class OnboardingViewModel: ObservableObject {
         }
     }
 
-    private func startBootstrapThenAdvance() {
+    private func startFinalInitializationAndComplete() {
         importGeneration += 1
         let generation = importGeneration
         bootstrapTask?.cancel()
-        bootstrapTask = Task { [weak self] in
-            guard let self else { return }
-            let succeeded = await self.runBootstrap(generation: generation)
-            guard generation == self.importGeneration, !Task.isCancelled else { return }
-            if succeeded {
-                self.advanceToNextStep()
-            }
-        }
-    }
+        realWorkTask?.cancel()
 
-    private func runBootstrap(generation: Int) async -> Bool {
-        bootstrapPhase = .importing
-        bootstrapProgress = 0
+        let willRunImport = shouldImportOnFinalize
+        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.32)) {
+            bootstrapPhase = willRunImport ? .importing : .initializing
+            bootstrapProgress = 0.04
+        }
         importErrorMessage = nil
 
-        let importOK = await performSelectedImport(generation: generation)
-        guard generation == importGeneration, !Task.isCancelled else { return false }
-        guard importOK, let summary = importSummary else {
-            bootstrapPhase = .idle
-            bootstrapProgress = 0
-            return false
+        bootstrapTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runFinalInitialization(generation: generation, willRunImport: willRunImport)
         }
-
-        bootstrapPhase = .initializing
-        await runInitializationProgress(summary: summary, generation: generation)
-
-        guard generation == importGeneration, !Task.isCancelled else { return false }
-        bootstrapPhase = .idle
-        bootstrapProgress = 1
-        return true
     }
 
-    private func runInitializationProgress(summary: BrowserImportSummary, generation: Int) async {
-        NotificationCenter.default.post(
-            name: .browserDataDidImport,
-            object: nil,
-            userInfo: summary.primaryTargetContainerID.map { ["preferredContainerId": $0] }
+    private func runFinalInitialization(generation: Int, willRunImport: Bool) async {
+        var realWorkCompleted = false
+
+        realWorkTask = Task { [weak self] in
+            guard let self else { return }
+            if let override = self.realBootstrapOverride {
+                let containerID = await override()
+                guard generation == self.importGeneration, !Task.isCancelled else { return }
+                self.customBootstrapContainerID = containerID
+                self.bootstrapPhase = .initializing
+                realWorkCompleted = true
+                return
+            }
+
+            if willRunImport {
+                let importOK = await self.performSelectedImport(generation: generation)
+                guard generation == self.importGeneration, !Task.isCancelled else { return }
+                if importOK, let summary = self.importSummary {
+                    NotificationCenter.default.post(
+                        name: .browserDataDidImport,
+                        object: nil,
+                        userInfo: summary.primaryTargetContainerID.map { ["preferredContainerId": $0] }
+                    )
+                }
+            }
+
+            guard generation == self.importGeneration, !Task.isCancelled else { return }
+            self.bootstrapPhase = .initializing
+            realWorkCompleted = true
+        }
+
+        let minimumDuration = max(0.05, initializationTiming.minimumDuration)
+        let tickNanos = UInt64(max(0.005, initializationTiming.tickInterval) * 1_000_000_000)
+        let startDate = Date()
+
+        while generation == importGeneration && !Task.isCancelled {
+            let elapsed = Date().timeIntervalSince(startDate)
+
+            if elapsed < minimumDuration {
+                let t = min(max(elapsed / minimumDuration, 0), 1)
+                let eased = 1.0 - pow(1.0 - t, 1.5)
+                bootstrapProgress = 0.04 + eased * 0.88
+            } else {
+                if realWorkCompleted {
+                    break
+                }
+                let overtime = elapsed - minimumDuration
+                let asymptotic = 1.0 - exp(-overtime / 4.5)
+                bootstrapProgress = 0.92 + asymptotic * 0.06
+            }
+
+            try? await Task.sleep(nanoseconds: tickNanos)
+        }
+
+        await realWorkTask?.value
+        guard generation == importGeneration, !Task.isCancelled else { return }
+
+        await animateBootstrapProgress(
+            to: 1.0,
+            duration: initializationTiming.completionRampDuration
         )
+        guard generation == importGeneration, !Task.isCancelled else { return }
 
-        for target in [0.28, 0.58, 0.86, 1.0] {
-            guard generation == importGeneration, !Task.isCancelled else { return }
-            await animateBootstrapProgress(to: target)
-            try? await Task.sleep(nanoseconds: 220_000_000)
+        let holdNanos = UInt64(max(0, initializationTiming.completionHoldDuration) * 1_000_000_000)
+        if holdNanos > 0 {
+            try? await Task.sleep(nanoseconds: holdNanos)
         }
+        guard generation == importGeneration, !Task.isCancelled else { return }
+
+        complete()
     }
 
-    private func animateBootstrapProgress(to target: Double) async {
+    private func animateBootstrapProgress(to target: Double, duration: TimeInterval) async {
         let start = bootstrapProgress
         let steps = 8
+        let stepNanos = UInt64(max(0.005, duration / Double(steps)) * 1_000_000_000)
         for step in 1 ... steps {
             guard !Task.isCancelled else { return }
             let t = Double(step) / Double(steps)
-            bootstrapProgress = start + (target - start) * t
-            try? await Task.sleep(nanoseconds: 28_000_000)
+            let eased = 1.0 - pow(1.0 - t, 2.0)
+            bootstrapProgress = start + (target - start) * eased
+            try? await Task.sleep(nanoseconds: stepNanos)
         }
         bootstrapProgress = target
     }
@@ -371,7 +463,6 @@ final class OnboardingViewModel: ObservableObject {
             }
 
             importProgress = 0.05
-            bootstrapProgress = 0.05
 
             let container = try ModelConfiguration.createLinoContainer(isPrivate: false)
             let context = ModelContext(container)
@@ -383,7 +474,6 @@ final class OnboardingViewModel: ObservableObject {
                 guard let self, generation == self.importGeneration else { return }
                 let mapped = 0.08 + (fraction * 0.92)
                 self.importProgress = mapped
-                self.bootstrapProgress = mapped * 0.72
             }
 
             guard generation == importGeneration, !Task.isCancelled else { return false }

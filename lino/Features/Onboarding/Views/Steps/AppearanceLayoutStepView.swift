@@ -11,7 +11,9 @@ private enum SidebarSideChoice: String, CaseIterable, Identifiable {
 }
 
 struct AppearanceLayoutStepView: View {
+    @ObservedObject var viewModel: OnboardingViewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.theme) private var theme
     @EnvironmentObject private var appearanceManager: AppearanceManager
     @AppStorage("ui.sidebar.position") private var sidebarPosition: SidebarPosition = .primary
 
@@ -67,6 +69,22 @@ struct AppearanceLayoutStepView: View {
                     title: { $0.titleKey },
                     icon: { $0.icon }
                 )
+
+                Button {
+                    performHapticFeedback(pattern: .alignment)
+                    viewModel.demoSidebarFocusTrigger += 1
+                } label: {
+                    OnboardingCompactAccessory {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sidebar.left")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(theme.accent)
+                            Text(L10n.string("Try ⌘S"))
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                    }
+                }
+                .buttonStyle(SubtlePressStyle())
             }
         }
         .multilineTextAlignment(.center)

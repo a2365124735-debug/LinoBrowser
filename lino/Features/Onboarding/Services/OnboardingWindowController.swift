@@ -12,6 +12,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     static let shared = OnboardingWindowController()
 
     private var window: NSWindow?
+    private weak var currentViewModel: OnboardingViewModel?
     private var launchMode: OnboardingLaunchMode = .firstLaunch
     private var didFinishCallback = false
     private var completionHandler: ((UUID?) -> Void)?
@@ -38,6 +39,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         let viewModel = OnboardingViewModel { [weak self] preferredContainerID in
             self?.finishAndClose(preferredContainerID: preferredContainerID)
         }
+        currentViewModel = viewModel
 
         let rootView = LocalizedEnvironmentWrapper {
             OnboardingRootView(viewModel: viewModel)
@@ -94,6 +96,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
         let callback = completionHandler
         completionHandler = nil
+        currentViewModel = nil
         let targetWindow = window
         window = nil
         targetWindow?.delegate = nil
@@ -105,6 +108,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard !didFinishCallback else { return }
         didFinishCallback = true
+
+        currentViewModel?.cancelBootstrap()
+        currentViewModel = nil
 
         if launchMode == .firstLaunch {
             OnboardingManager.shared.markCompleted()

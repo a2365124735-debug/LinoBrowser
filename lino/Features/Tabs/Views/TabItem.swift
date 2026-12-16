@@ -8,6 +8,27 @@ private enum LocalFavIconCache {
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
+
+    private static let missingLock = NSLock()
+    private static var missingURLs: Set<URL> = []
+
+    static func isKnownMissing(_ url: URL) -> Bool {
+        missingLock.lock()
+        defer { missingLock.unlock() }
+        return missingURLs.contains(url)
+    }
+
+    static func markMissing(_ url: URL) {
+        missingLock.lock()
+        missingURLs.insert(url)
+        missingLock.unlock()
+    }
+}
+
+/// Non-publishing scroll gate shared between `ContainerView`'s `ScrollView` and `TabItem` rows
+/// so scrolling over dozens/hundreds of tabs triggers zero SwiftUI hover invalidations.
+final class SidebarScrollGate {
+    var isScrolling = false
 }
 
 struct LocalFavIcon: View {
@@ -55,13 +76,17 @@ struct LocalFavIcon: View {
 
     private func loadFaviconIfNeeded(for localURL: URL?) {
         guard let localURL else {
-            loadedURL = nil
-            image = nil
+            if loadedURL != nil || image != nil {
+                loadedURL = nil
+                image = nil
+            }
             return
         }
-        if let cached = LocalFavIconCache.shared.object(forKey: localURL as NSURL) {
-            self.loadedURL = localURL
-            self.image = cached
+        // `currentImage` already reads `LocalFavIconCache.shared` synchronously; avoid redundant @State writes.
+        if LocalFavIconCache.shared.object(forKey: localURL as NSURL) != nil {
+            return
+        }
+        if LocalFavIconCache.isKnownMissing(localURL) {
             return
         }
         if loadedURL == localURL, image != nil {
@@ -72,7 +97,10 @@ struct LocalFavIcon: View {
         DispatchQueue.global(qos: .utility).async {
             guard FileManager.default.fileExists(atPath: localURL.path),
                   let loadedImage = NSImage(contentsOfFile: localURL.path)
-            else { return }
+            else {
+                LocalFavIconCache.markMissing(localURL)
+                return
+            }
             LocalFavIconCache.shared.setObject(loadedImage, forKey: localURL as NSURL)
             DispatchQueue.main.async {
                 guard self.faviconLocalFile == localURL else { return }
@@ -130,11 +158,12 @@ struct FavIcon: View {
     }
 }
 
-struct TabItem: View {
+struct TabItem: View, Equatable {
     let tab: Tab
     let isSelected: Bool
     let isDragging: Bool
     var isAgentActive: Bool = false
+    var scrollGate: SidebarScrollGate?
     let onTap: () -> Void
     let onRestoreActive: () -> Void
     let onPinToggle: () -> Void
@@ -148,6 +177,20 @@ struct TabItem: View {
     @Environment(\.theme) private var theme
     @State private var isHovering = false
 
+    static func == (lhs: TabItem, rhs: TabItem) -> Bool {
+        lhs.tab.id == rhs.tab.id
+            && lhs.tab.title == rhs.tab.title
+            && lhs.tab.faviconLocalFile == rhs.tab.faviconLocalFile
+            && lhs.tab.favicon == rhs.tab.favicon
+            && lhs.tab.isWebViewReady == rhs.tab.isWebViewReady
+            && lhs.tab.isPlayingMedia == rhs.tab.isPlayingMedia
+            && lhs.tab.type == rhs.tab.type
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isDragging == rhs.isDragging
+            && lhs.isAgentActive == rhs.isAgentActive
+            && lhs.availableContainers.count == rhs.availableContainers.count
+    }
+
     var body: some View {
         HStack {
             FavIcon(
@@ -158,15 +201,18 @@ struct TabItem: View {
                 isPlayingMedia: tab.isPlayingMedia
             )
             tabTitle
-            Spacer()
-            actionButton
+            Spacer(minLength: 4)
+            if isHovering {
+                actionButton
+            }
         }
         .onAppear {
             if isSelected {
                 onRestoreActive()
             }
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .frame(height: 34)
         .opacity(isDragging ? 0.0 : 1.0)
         .background(backgroundColor, in: .rect(cornerRadius: 10))
         .overlay {
@@ -184,10 +230,18 @@ struct TabItem: View {
         .onTapGesture {
             onTap()
         }
-        .onHover { isHovering = $0 }
+        .onHover { hovering in
+            if scrollGate?.isScrolling == true {
+                if isHovering {
+                    isHovering = false
+                }
+                return
+            }
+            if isHovering != hovering {
+                isHovering = hovering
+            }
+        }
         .contextMenu { contextMenuItems }
-        .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isDragging)
-        .geometryGroup()
     }
 
     private var tabTitle: some View {
@@ -225,8 +279,6 @@ struct TabItem: View {
             action: isUnpinButton ? onPinToggle : onClose
         )
         .help(isUnpinButton ? L10n.string("Unpin Tab") : L10n.string("Close Tab"))
-        .opacity(isHovering ? 1 : 0)
-        .allowsHitTesting(isHovering)
     }
 
     @ViewBuilder

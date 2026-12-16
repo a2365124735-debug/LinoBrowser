@@ -55,6 +55,18 @@ final class MediaController: ObservableObject {
         layoutState.floatingWidth = 280
     }
 
+    /// Populates a single synthetic media session for isolated onboarding UI previews.
+    func setPreviewSession(_ session: Session?) {
+        if let session {
+            sessions = [session]
+            isVisible = true
+        } else {
+            sessions = []
+            isVisible = false
+            resetFloatingLayout()
+        }
+    }
+
     /// Weak references to tabs by id so we can run JS in the right webview
     private final class WeakTab { weak var value: Tab?
         init(_ value: Tab?) {

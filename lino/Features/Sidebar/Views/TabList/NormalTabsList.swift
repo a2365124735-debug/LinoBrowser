@@ -4,6 +4,7 @@ import SwiftUI
 struct NormalTabsList: View {
     let tabs: [Tab]
     @Binding var draggedItem: UUID?
+    var scrollGate: SidebarScrollGate?
     let onDrag: (UUID) -> NSItemProvider
     let onSelect: (Tab) -> Void
     let onPinToggle: (Tab) -> Void
@@ -24,14 +25,16 @@ struct NormalTabsList: View {
     @State private var agentInterfaceEnabled: Bool = SettingsStore.shared.agentInterfaceEnabled
 
     var body: some View {
+        let activeTabID = tabManager.activeTab?.id
         LazyVStack(spacing: 8) {
             NewTabButton(addNewTab: onAddNewTab)
             ForEach(tabs) { tab in
                 TabItem(
                     tab: tab,
-                    isSelected: tabManager.isActive(tab),
+                    isSelected: activeTabID == tab.id,
                     isDragging: draggedItem == tab.id,
                     isAgentActive: agentInterfaceEnabled && activeAgentTabIDs.contains(tab.id),
+                    scrollGate: scrollGate,
                     onTap: { onSelect(tab) },
                     onRestoreActive: {
                         guard let windowServices else { return }
@@ -49,6 +52,7 @@ struct NormalTabsList: View {
                     onMoveToContainer: { onMoveToContainer(tab, $0) },
                     availableContainers: containers
                 )
+                .equatable()
                 .onDrag { onDrag(tab.id) }
                 .onDrop(
                     of: [.text],
@@ -58,10 +62,8 @@ struct NormalTabsList: View {
                         targetSection: .normal
                     )
                 )
-                .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.2, dampingFraction: 1.0), value: tabs.count)
         .onDrop(
             of: [.text],
             delegate: SectionDropDelegate(

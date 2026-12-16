@@ -4,6 +4,7 @@ import SwiftUI
 struct PinnedTabsList: View {
     let tabs: [Tab]
     @Binding var draggedItem: UUID?
+    var scrollGate: SidebarScrollGate?
     let onDrag: (UUID) -> NSItemProvider
     let onSelect: (Tab) -> Void
     let onPinToggle: (Tab) -> Void
@@ -20,6 +21,7 @@ struct PinnedTabsList: View {
     @State private var agentInterfaceEnabled: Bool = SettingsStore.shared.agentInterfaceEnabled
 
     var body: some View {
+        let activeTabID = tabManager.activeTab?.id
         LazyVStack(spacing: 8) {
             Text("Pinned")
                 .font(.callout)
@@ -32,9 +34,10 @@ struct PinnedTabsList: View {
                 ForEach(tabs) { tab in
                     TabItem(
                         tab: tab,
-                        isSelected: tabManager.isActive(tab),
+                        isSelected: activeTabID == tab.id,
                         isDragging: draggedItem == tab.id,
                         isAgentActive: agentInterfaceEnabled && activeAgentTabIDs.contains(tab.id),
+                        scrollGate: scrollGate,
                         onTap: { onSelect(tab) },
                         onRestoreActive: {
                             guard let windowServices else { return }
@@ -52,6 +55,7 @@ struct PinnedTabsList: View {
                         onMoveToContainer: { onMoveToContainer(tab, $0) },
                         availableContainers: containers
                     )
+                    .equatable()
                     .onDrag { onDrag(tab.id) }
                     .onDrop(
                         of: [.text],
