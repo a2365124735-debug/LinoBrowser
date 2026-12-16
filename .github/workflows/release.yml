@@ -159,9 +159,13 @@ jobs:
               echo "::warning::Could not download arm64 DMG from ${prev_tag}; skipping delta."
             rm -f staging-arm64/*-intel.dmg
 
-            echo "Downloading previous Intel DMG from ${prev_tag}..."
-            gh release download "$prev_tag" --pattern "Lino-Browser-*-intel.dmg" --dir staging-intel/ --clobber || \
-              echo "::warning::Could not download Intel DMG from ${prev_tag}; skipping Intel delta."
+            if gh release view "$prev_tag" --json assets --jq '.assets[].name' | grep -qx "appcast-intel.xml"; then
+              echo "Downloading previous Intel DMG from ${prev_tag}..."
+              gh release download "$prev_tag" --pattern "Lino-Browser-*-intel.dmg" --dir staging-intel/ --clobber || \
+                echo "::warning::Could not download Intel DMG from ${prev_tag}; skipping Intel delta."
+            else
+              echo "Skipping previous Intel DMG from ${prev_tag} (predates appcast-intel.xml)."
+            fi
           done < staging/.prev_tags
           rm -f staging/.prev_tags
 
